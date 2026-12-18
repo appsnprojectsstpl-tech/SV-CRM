@@ -1,0 +1,6 @@
+{
+  "name": "SV CRM - Enterprise CRM for Education & Training",
+  "description": "Production-grade metadata-driven CRM for SV Professionals. Includes Lead Management, WhatsApp Inbox, Campaigns, Referrals, Pipelines, Reports, Dashboards, and Role-Based Access Control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

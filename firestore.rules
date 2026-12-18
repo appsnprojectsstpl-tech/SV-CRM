@@ -1,0 +1,931 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES & IDENTITY HELPERS (Phase 3)
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'suriraja@gmail.com'
+        || request.auth.token.email == 'suriraja2@gmail.com'
+        || request.auth.uid == 'HbmB6wftUNhbDZDIJWddZWkvCcg2'
+      );
+    }
+
+    function hasActiveStaffProfile() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/crm_auth_directory/$(request.auth.uid))
+        && get(/databases/$(database)/documents/crm_auth_directory/$(request.auth.uid)).data.isActive == true
+        && get(/databases/$(database)/documents/crm_auth_directory/$(request.auth.uid)).data.isFrozen == false;
+    }
+
+    function isActiveCrmUser() {
+      return isBootstrappedAdmin() || hasActiveStaffProfile();
+    }
+
+    function isFirstTimeAdminClaim() {
+      return isSignedIn()
+        && !exists(/databases/$(database)/documents/crm_meta/auth_bootstrap_lock);
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (hasActiveStaffProfile()
+          && get(/databases/$(database)/documents/crm_auth_directory/$(request.auth.uid)).data.role in ['Super Admin', 'Admin'])
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwner(data) {
+      return isActiveCrmUser() && data.firebaseOwnerUid == request.auth.uid;
+    }
+
+    function hasValidEnvelopeOnCreate(data, docId) {
+      return data.id == docId
+        && isValidId(data.id)
+        && data.firebaseOwnerUid is string
+        && data.firebaseOwnerUid.size() >= 1
+        && data.firebaseOwnerUid.size() <= 128
+        && data.firebaseOwnerUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasValidEnvelopeOnUpdate(data, docId) {
+      return data.id == docId
+        && isValidId(data.id)
+        && data.firebaseOwnerUid is string
+        && data.firebaseOwnerUid.size() >= 1
+        && data.firebaseOwnerUid.size() <= 128
+        && data.firebaseOwnerUid == existing().firebaseOwnerUid
+        && data.createdAt is timestamp
+        && data.createdAt == existing().createdAt
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Phase 3 / Validation Synchronicity)
+    // =========================================================================
+    function isValidCrmRole(data) {
+      return data.keys().hasAll(['id', 'Name', 'DeveloperName', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Name', 'DeveloperName', 'ParentRoleId', 'OpportunityAccessForAccountOwner', 'Description', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 120
+        && data.DeveloperName is string && data.DeveloperName.size() >= 1 && data.DeveloperName.size() <= 120
+        && (!('ParentRoleId' in data) || (data.ParentRoleId is string && data.ParentRoleId.size() <= 128))
+        && (!('OpportunityAccessForAccountOwner' in data) || (data.OpportunityAccessForAccountOwner is string && data.OpportunityAccessForAccountOwner.size() <= 20 && data.OpportunityAccessForAccountOwner in ['None', 'Read', 'Edit']))
+        && (!('Description' in data) || (data.Description is string && data.Description.size() <= 500));
+    }
+
+    function isValidCrmProfile(data) {
+      return data.keys().hasAll(['id', 'Name', 'Description', 'ObjectPermissions', 'SystemPermissions', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Name', 'Description', 'IsCustom', 'ObjectPermissions', 'SystemPermissions', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 120
+        && data.Description is string && data.Description.size() <= 500
+        && (!('IsCustom' in data) || data.IsCustom is bool)
+        && data.ObjectPermissions is map
+        && data.SystemPermissions is map;
+    }
+
+    function isValidCrmPermissionSet(data) {
+      return data.keys().hasAll(['id', 'Name', 'Label', 'ObjectPermissions', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Name', 'Label', 'Description', 'ObjectPermissions', 'SystemPermissions', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 120
+        && data.Label is string && data.Label.size() >= 1 && data.Label.size() <= 150
+        && (!('Description' in data) || (data.Description is string && data.Description.size() <= 500))
+        && data.ObjectPermissions is map
+        && (!('SystemPermissions' in data) || data.SystemPermissions is map);
+    }
+
+    function isValidCrmUser(data) {
+      return data.keys().hasAll(['id', 'FirstName', 'LastName', 'Name', 'Username', 'Email', 'UserRoleName', 'ProfileName', 'IsActive', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'FirstName', 'LastName', 'Name', 'Username', 'Alias', 'Email', 'Phone', 'Title', 'Department', 'UserRoleId', 'UserRoleName', 'ProfileId', 'ProfileName', 'PermissionSetIds', 'ManagerId', 'ManagerName', 'IsActive', 'IsFrozen', 'TimeZoneSidKey', 'LocaleSidKey', 'City', 'State', 'LastLoginDate', 'avatar', 'firebaseUid', 'PasswordResetRequired', 'LastPasswordResetDate', 'LastPasswordResetBy', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.FirstName is string && data.FirstName.size() >= 1 && data.FirstName.size() <= 100
+        && data.LastName is string && data.LastName.size() >= 1 && data.LastName.size() <= 100
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 200
+        && data.Username is string && data.Username.size() >= 1 && data.Username.size() <= 160
+        && (!('Alias' in data) || (data.Alias is string && data.Alias.size() >= 1 && data.Alias.size() <= 20))
+        && data.Email is string && data.Email.size() <= 160
+        && (!('Phone' in data) || (data.Phone is string && data.Phone.size() <= 40))
+        && (!('Title' in data) || (data.Title is string && data.Title.size() <= 120))
+        && (!('Department' in data) || (data.Department is string && data.Department.size() <= 120))
+        && (!('UserRoleId' in data) || (data.UserRoleId is string && data.UserRoleId.size() <= 128))
+        && data.UserRoleName is string && data.UserRoleName.size() >= 1 && data.UserRoleName.size() <= 80
+        && (!('ProfileId' in data) || (data.ProfileId is string && data.ProfileId.size() <= 128))
+        && data.ProfileName is string && data.ProfileName.size() >= 1 && data.ProfileName.size() <= 80
+        && (!('PermissionSetIds' in data) || (data.PermissionSetIds is list && data.PermissionSetIds.size() <= 50 && (data.PermissionSetIds.size() == 0 || data.PermissionSetIds[0] is string)))
+        && (!('ManagerId' in data) || (data.ManagerId is string && data.ManagerId.size() <= 128))
+        && (!('ManagerName' in data) || (data.ManagerName is string && data.ManagerName.size() <= 160))
+        && data.IsActive is bool
+        && (!('IsFrozen' in data) || data.IsFrozen is bool)
+        && (!('TimeZoneSidKey' in data) || (data.TimeZoneSidKey is string && data.TimeZoneSidKey.size() <= 60))
+        && (!('LocaleSidKey' in data) || (data.LocaleSidKey is string && data.LocaleSidKey.size() <= 20))
+        && (!('City' in data) || (data.City is string && data.City.size() <= 100))
+        && (!('State' in data) || (data.State is string && data.State.size() <= 100))
+        && (!('LastLoginDate' in data) || (data.LastLoginDate is string && data.LastLoginDate.size() <= 60))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 400))
+        && (!('firebaseUid' in data) || (data.firebaseUid is string && data.firebaseUid.size() <= 128))
+        && (!('PasswordResetRequired' in data) || data.PasswordResetRequired is bool)
+        && (!('LastPasswordResetDate' in data) || (data.LastPasswordResetDate is string && data.LastPasswordResetDate.size() <= 60))
+        && (!('LastPasswordResetBy' in data) || (data.LastPasswordResetBy is string && data.LastPasswordResetBy.size() <= 160));
+    }
+
+    function isValidAuthDirectory(data) {
+      return data.keys().hasAll(['id', 'crmUserId', 'email', 'role', 'isActive', 'isFrozen', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'crmUserId', 'email', 'role', 'isActive', 'isFrozen', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.crmUserId is string && data.crmUserId.size() >= 1 && data.crmUserId.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role is string && data.role.size() <= 40 && data.role in ['Super Admin', 'Admin', 'Counsellor', 'Sales Executive']
+        && data.isActive is bool
+        && data.isFrozen is bool;
+    }
+
+    function isValidAllocationQueue(data) {
+      return data.keys().hasAll(['id', 'name', 'developerName', 'isActive', 'priority', 'assignmentMode', 'members', 'overflowStrategy', 'fallbackAdminId', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'developerName', 'description', 'isActive', 'priority', 'assignmentMode', 'enforceShiftLimits', 'claimTimeoutMinutes', 'roundRobinCursor', 'criteria', 'members', 'overflowStrategy', 'fallbackAdminId', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.developerName is string && data.developerName.size() >= 1 && data.developerName.size() <= 120
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && data.isActive is bool
+        && data.priority is number
+        && data.assignmentMode is string && data.assignmentMode.size() <= 40 && data.assignmentMode in ['RoundRobin', 'LeastLoad', 'WeightedCapacity', 'QueueClaiming']
+        && (!('enforceShiftLimits' in data) || data.enforceShiftLimits is bool)
+        && (!('claimTimeoutMinutes' in data) || data.claimTimeoutMinutes is number)
+        && (!('roundRobinCursor' in data) || data.roundRobinCursor is number)
+        && (!('criteria' in data) || data.criteria is map)
+        && data.members is list && data.members.size() <= 50 && (data.members.size() == 0 || data.members[0] is map)
+        && data.overflowStrategy is string && data.overflowStrategy.size() <= 40 && data.overflowStrategy in ['ReassignNextCounsellor', 'EscalateToAdmin', 'ReturnToQueuePool']
+        && data.fallbackAdminId is string && data.fallbackAdminId.size() <= 128;
+    }
+
+    function isValidSLAPolicy(data) {
+      return data.keys().hasAll(['id', 'firstResponseSlaMinutes', 'counsellingSlaHours', 'schedulerEnabled', 'escalationTargetUserId', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'firstResponseSlaMinutes', 'warmResponseSlaMinutes', 'counsellingSlaHours', 'demoFollowUpHours', 'schedulerEnabled', 'schedulerIntervalSeconds', 'autoReassignOnFirstResponseBreach', 'autoEscalateOnCounsellingBreach', 'notifyManagerOnBreach', 'escalationTargetUserId', 'maxReassignmentsPerLead', 'lastSchedulerRunAt', 'totalAutoReassigned', 'totalEscalated', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.firstResponseSlaMinutes is number
+        && (!('warmResponseSlaMinutes' in data) || data.warmResponseSlaMinutes is number)
+        && data.counsellingSlaHours is number
+        && (!('demoFollowUpHours' in data) || data.demoFollowUpHours is number)
+        && data.schedulerEnabled is bool
+        && (!('schedulerIntervalSeconds' in data) || data.schedulerIntervalSeconds is number)
+        && (!('autoReassignOnFirstResponseBreach' in data) || data.autoReassignOnFirstResponseBreach is bool)
+        && (!('autoEscalateOnCounsellingBreach' in data) || data.autoEscalateOnCounsellingBreach is bool)
+        && (!('notifyManagerOnBreach' in data) || data.notifyManagerOnBreach is bool)
+        && data.escalationTargetUserId is string && data.escalationTargetUserId.size() <= 128
+        && (!('maxReassignmentsPerLead' in data) || data.maxReassignmentsPerLead is number)
+        && (!('lastSchedulerRunAt' in data) || (data.lastSchedulerRunAt is string && data.lastSchedulerRunAt.size() <= 60))
+        && (!('totalAutoReassigned' in data) || data.totalAutoReassigned is number)
+        && (!('totalEscalated' in data) || data.totalEscalated is number);
+    }
+
+    function isValidSLAEvent(data) {
+      return data.keys().hasAll(['id', 'timestamp', 'leadId', 'leadName', 'breachType', 'actionTaken', 'reason', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'timestamp', 'leadId', 'leadName', 'queueId', 'queueName', 'breachType', 'actionTaken', 'previousOwnerId', 'previousOwnerName', 'newOwnerId', 'newOwnerName', 'slaThresholdLabel', 'elapsedLabel', 'reason', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.timestamp is string && data.timestamp.size() <= 60
+        && data.leadId is string && data.leadId.size() >= 1 && data.leadId.size() <= 128
+        && data.leadName is string && data.leadName.size() <= 200
+        && (!('queueId' in data) || (data.queueId is string && data.queueId.size() <= 128))
+        && (!('queueName' in data) || (data.queueName is string && data.queueName.size() <= 160))
+        && data.breachType is string && data.breachType.size() <= 40 && data.breachType in ['FirstResponseSLA', 'CounsellingSLA', 'QueueClaimTimeout']
+        && data.actionTaken is string && data.actionTaken.size() <= 40 && data.actionTaken in ['AutoReassigned', 'EscalatedToAdmin', 'ReturnedToPool', 'AlertOnly']
+        && (!('previousOwnerId' in data) || (data.previousOwnerId is string && data.previousOwnerId.size() <= 128))
+        && (!('previousOwnerName' in data) || (data.previousOwnerName is string && data.previousOwnerName.size() <= 160))
+        && (!('newOwnerId' in data) || (data.newOwnerId is string && data.newOwnerId.size() <= 128))
+        && (!('newOwnerName' in data) || (data.newOwnerName is string && data.newOwnerName.size() <= 160))
+        && (!('slaThresholdLabel' in data) || (data.slaThresholdLabel is string && data.slaThresholdLabel.size() <= 100))
+        && (!('elapsedLabel' in data) || (data.elapsedLabel is string && data.elapsedLabel.size() <= 100))
+        && data.reason is string && data.reason.size() <= 500;
+    }
+
+    function isValidCourse(data) {
+      return data.keys().hasAll(['id', 'Name', 'Category__c', 'Duration_Weeks__c', 'Training_Mode__c', 'Course_Fee__c', 'Is_Active__c', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Name', 'Category__c', 'Duration_Weeks__c', 'Training_Mode__c', 'Course_Fee__c', 'Is_Active__c', 'Description__c', 'OwnerId', 'OwnerName', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 200
+        && data.Category__c is string && data.Category__c.size() <= 80
+        && data.Duration_Weeks__c is number
+        && data.Training_Mode__c is string && data.Training_Mode__c.size() <= 30 && data.Training_Mode__c in ['Online', 'Classroom', 'Hybrid']
+        && data.Course_Fee__c is number
+        && data.Is_Active__c is bool
+        && (!('Description__c' in data) || (data.Description__c is string && data.Description__c.size() <= 1000))
+        && (!('OwnerId' in data) || (data.OwnerId is string && data.OwnerId.size() <= 128))
+        && (!('OwnerName' in data) || (data.OwnerName is string && data.OwnerName.size() <= 160));
+    }
+
+    function isValidCampaign(data) {
+      return data.keys().hasAll(['id', 'Name', 'IsActive', 'Type', 'Status', 'BudgetedCost', 'ActualCost', 'OwnerId', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Name', 'IsActive', 'Type', 'Status', 'StartDate', 'EndDate', 'BudgetedCost', 'ActualCost', 'ExpectedRevenue', 'NumberOfLeads', 'NumberOfConvertedLeads', 'Enrolments_Count__c', 'Channel_Type__c', 'Meta_Campaign_Id__c', 'Meta_Ad_Ids__c', 'Source_Platform__c', 'Assigned_WA_Number_Id__c', 'Total_WA_Enquiries__c', 'Unique_WA_Leads__c', 'Duplicate_WA_Enquiries__c', 'Meta_Ad_Spend__c', 'Description', 'OwnerId', 'OwnerName', 'createdDate', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 200
+        && data.IsActive is bool
+        && data.Type is string && data.Type.size() <= 80
+        && data.Status is string && data.Status.size() <= 40 && data.Status in ['Planned', 'In Progress', 'Completed', 'Aborted']
+        && (!('StartDate' in data) || (data.StartDate is string && data.StartDate.size() <= 40))
+        && (!('EndDate' in data) || (data.EndDate is string && data.EndDate.size() <= 40))
+        && data.BudgetedCost is number
+        && data.ActualCost is number
+        && (!('ExpectedRevenue' in data) || data.ExpectedRevenue is number)
+        && (!('NumberOfLeads' in data) || data.NumberOfLeads is number)
+        && (!('NumberOfConvertedLeads' in data) || data.NumberOfConvertedLeads is number)
+        && (!('Enrolments_Count__c' in data) || data.Enrolments_Count__c is number)
+        && (!('Channel_Type__c' in data) || (data.Channel_Type__c is string && data.Channel_Type__c.size() <= 80))
+        && (!('Meta_Campaign_Id__c' in data) || (data.Meta_Campaign_Id__c is string && data.Meta_Campaign_Id__c.size() <= 128))
+        && (!('Meta_Ad_Ids__c' in data) || (data.Meta_Ad_Ids__c is string && data.Meta_Ad_Ids__c.size() <= 500))
+        && (!('Source_Platform__c' in data) || (data.Source_Platform__c is string && data.Source_Platform__c.size() <= 40))
+        && (!('Assigned_WA_Number_Id__c' in data) || (data.Assigned_WA_Number_Id__c is string && data.Assigned_WA_Number_Id__c.size() <= 128))
+        && (!('Total_WA_Enquiries__c' in data) || data.Total_WA_Enquiries__c is number)
+        && (!('Unique_WA_Leads__c' in data) || data.Unique_WA_Leads__c is number)
+        && (!('Duplicate_WA_Enquiries__c' in data) || data.Duplicate_WA_Enquiries__c is number)
+        && (!('Meta_Ad_Spend__c' in data) || data.Meta_Ad_Spend__c is number)
+        && (!('Description' in data) || (data.Description is string && data.Description.size() <= 1000))
+        && data.OwnerId is string && data.OwnerId.size() >= 1 && data.OwnerId.size() <= 128
+        && (!('OwnerName' in data) || (data.OwnerName is string && data.OwnerName.size() <= 160))
+        && (!('createdDate' in data) || (data.createdDate is string && data.createdDate.size() <= 40));
+    }
+
+    function isValidReferrer(data) {
+      return data.keys().hasAll(['id', 'Name', 'Referrer_Type__c', 'Referral_Code__c', 'OwnerId', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Name', 'Referrer_Type__c', 'Phone__c', 'Email__c', 'Referral_Code__c', 'Referral_Link__c', 'Bank_UPI_Details__c', 'Total_Referrals__c', 'Total_Earned__c', 'OwnerId', 'OwnerName', 'createdDate', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 200
+        && data.Referrer_Type__c is string && data.Referrer_Type__c.size() <= 40 && data.Referrer_Type__c in ['Student', 'Alumni', 'Staff', 'Partner']
+        && (!('Phone__c' in data) || (data.Phone__c is string && data.Phone__c.size() <= 40))
+        && (!('Email__c' in data) || (data.Email__c is string && data.Email__c.size() <= 160))
+        && data.Referral_Code__c is string && data.Referral_Code__c.size() <= 80
+        && (!('Referral_Link__c' in data) || (data.Referral_Link__c is string && data.Referral_Link__c.size() <= 300))
+        && (!('Bank_UPI_Details__c' in data) || (data.Bank_UPI_Details__c is string && data.Bank_UPI_Details__c.size() <= 160))
+        && (!('Total_Referrals__c' in data) || data.Total_Referrals__c is number)
+        && (!('Total_Earned__c' in data) || data.Total_Earned__c is number)
+        && data.OwnerId is string && data.OwnerId.size() >= 1 && data.OwnerId.size() <= 128
+        && (!('OwnerName' in data) || (data.OwnerName is string && data.OwnerName.size() <= 160))
+        && (!('createdDate' in data) || (data.createdDate is string && data.createdDate.size() <= 40));
+    }
+
+    function isValidAccount(data) {
+      return data.keys().hasAll(['id', 'Name', 'Type', 'Industry', 'BillingCity', 'Account_Category__c', 'OwnerId', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Name', 'Type', 'Industry', 'Phone', 'Website', 'BillingCity', 'BillingState', 'BillingCountry', 'Account_Category__c', 'Email__c', 'Description', 'OwnerId', 'OwnerName', 'createdDate', 'lastModifiedDate', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 200
+        && data.Type is string && data.Type.size() <= 80
+        && data.Industry is string && data.Industry.size() <= 80
+        && (!('Phone' in data) || (data.Phone is string && data.Phone.size() <= 40))
+        && (!('Website' in data) || (data.Website is string && data.Website.size() <= 240))
+        && data.BillingCity is string && data.BillingCity.size() <= 120
+        && (!('BillingState' in data) || (data.BillingState is string && data.BillingState.size() <= 120))
+        && (!('BillingCountry' in data) || (data.BillingCountry is string && data.BillingCountry.size() <= 80))
+        && data.Account_Category__c is string && data.Account_Category__c.size() <= 80
+        && (!('Email__c' in data) || (data.Email__c is string && data.Email__c.size() <= 160))
+        && (!('Description' in data) || (data.Description is string && data.Description.size() <= 1000))
+        && data.OwnerId is string && data.OwnerId.size() >= 1 && data.OwnerId.size() <= 128
+        && (!('OwnerName' in data) || (data.OwnerName is string && data.OwnerName.size() <= 160))
+        && (!('createdDate' in data) || (data.createdDate is string && data.createdDate.size() <= 40))
+        && (!('lastModifiedDate' in data) || (data.lastModifiedDate is string && data.lastModifiedDate.size() <= 40));
+    }
+
+    function isValidContact(data) {
+      return data.keys().hasAll(['id', 'FirstName', 'LastName', 'Name', 'Phone', 'Email', 'MailingCity', 'Contact_Type__c', 'OwnerId', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Salutation', 'FirstName', 'LastName', 'Name', 'AccountId', 'AccountName', 'Title', 'Department', 'Phone', 'Email', 'MailingCity', 'MailingState', 'Contact_Type__c', 'Course_Interested__c', 'OwnerId', 'OwnerName', 'createdDate', 'lastModifiedDate', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && (!('Salutation' in data) || (data.Salutation is string && data.Salutation.size() <= 20))
+        && data.FirstName is string && data.FirstName.size() >= 1 && data.FirstName.size() <= 100
+        && data.LastName is string && data.LastName.size() >= 1 && data.LastName.size() <= 100
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 200
+        && (!('AccountId' in data) || (data.AccountId is string && data.AccountId.size() <= 128))
+        && (!('AccountName' in data) || (data.AccountName is string && data.AccountName.size() <= 200))
+        && (!('Title' in data) || (data.Title is string && data.Title.size() <= 120))
+        && (!('Department' in data) || (data.Department is string && data.Department.size() <= 120))
+        && data.Phone is string && data.Phone.size() <= 40
+        && data.Email is string && data.Email.size() <= 160
+        && data.MailingCity is string && data.MailingCity.size() <= 120
+        && (!('MailingState' in data) || (data.MailingState is string && data.MailingState.size() <= 120))
+        && data.Contact_Type__c is string && data.Contact_Type__c.size() <= 60
+        && (!('Course_Interested__c' in data) || (data.Course_Interested__c is string && data.Course_Interested__c.size() <= 200))
+        && data.OwnerId is string && data.OwnerId.size() >= 1 && data.OwnerId.size() <= 128
+        && (!('OwnerName' in data) || (data.OwnerName is string && data.OwnerName.size() <= 160))
+        && (!('createdDate' in data) || (data.createdDate is string && data.createdDate.size() <= 40))
+        && (!('lastModifiedDate' in data) || (data.lastModifiedDate is string && data.lastModifiedDate.size() <= 40));
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll(['id', 'FirstName', 'LastName', 'Name', 'Phone', 'Email', 'Status', 'Rating', 'Channel_Source__c', 'OwnerId', 'IsConverted', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'FirstName', 'LastName', 'Name', 'Company', 'Phone', 'Email', 'City', 'LeadSource', 'Status', 'Rating', 'Description', 'IsConverted', 'OwnerId', 'OwnerName', 'Allocation_Queue_Id__c', 'Allocation_Queue_Name__c', 'Queue_Status__c', 'SLA_Status__c', 'SLA_Reassign_Count__c', 'Course__c', 'CourseName__c', 'Training_Type__c', 'Campaign__c', 'CampaignName__c', 'Channel_Source__c', 'Qualification__c', 'Years_of_Experience__c', 'Preferred_Mode__c', 'Basic_Verified__c', 'Discussion_Comments__c', 'WhatsApp_Opt_In__c', 'Email_Opt_In__c', 'extraFields', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.FirstName is string && data.FirstName.size() >= 1 && data.FirstName.size() <= 100
+        && data.LastName is string && data.LastName.size() >= 1 && data.LastName.size() <= 100
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 200
+        && (!('Company' in data) || (data.Company is string && data.Company.size() <= 200))
+        && data.Phone is string && data.Phone.size() <= 40
+        && data.Email is string && data.Email.size() <= 160
+        && (!('City' in data) || (data.City is string && data.City.size() <= 120))
+        && (!('LeadSource' in data) || (data.LeadSource is string && data.LeadSource.size() <= 60 && data.LeadSource in ['Website / Digital', 'WhatsApp / Social', 'Phone / Walk-in', 'Referral', 'Campus / Event', 'Other']))
+        && data.Status is string && data.Status.size() <= 60 && data.Status in ['New Enquiry', 'Counselling In Progress', 'Demo Confirmed', 'Converted', 'Not Converted']
+        && data.Rating is string && data.Rating.size() <= 20 && data.Rating in ['Hot', 'Warm', 'Cold']
+        && (!('Description' in data) || (data.Description is string && data.Description.size() <= 1000))
+        && data.IsConverted is bool
+        && data.OwnerId is string && data.OwnerId.size() >= 1 && data.OwnerId.size() <= 128
+        && (!('OwnerName' in data) || (data.OwnerName is string && data.OwnerName.size() <= 160))
+        && (!('Allocation_Queue_Id__c' in data) || (data.Allocation_Queue_Id__c is string && data.Allocation_Queue_Id__c.size() <= 128))
+        && (!('Allocation_Queue_Name__c' in data) || (data.Allocation_Queue_Name__c is string && data.Allocation_Queue_Name__c.size() <= 160))
+        && (!('Queue_Status__c' in data) || (data.Queue_Status__c is string && data.Queue_Status__c.size() <= 60))
+        && (!('SLA_Status__c' in data) || (data.SLA_Status__c is string && data.SLA_Status__c.size() <= 60))
+        && (!('SLA_Reassign_Count__c' in data) || data.SLA_Reassign_Count__c is number)
+        && (!('Course__c' in data) || (data.Course__c is string && data.Course__c.size() <= 128))
+        && (!('CourseName__c' in data) || (data.CourseName__c is string && data.CourseName__c.size() <= 200))
+        && (!('Training_Type__c' in data) || (data.Training_Type__c is string && data.Training_Type__c.size() <= 100 && data.Training_Type__c in ['Finance & Accounts', 'HR Management']))
+        && (!('Campaign__c' in data) || (data.Campaign__c is string && data.Campaign__c.size() <= 128))
+        && (!('CampaignName__c' in data) || (data.CampaignName__c is string && data.CampaignName__c.size() <= 200))
+        && data.Channel_Source__c is string && data.Channel_Source__c.size() <= 60
+        && (!('Qualification__c' in data) || (data.Qualification__c is string && data.Qualification__c.size() <= 120))
+        && (!('Years_of_Experience__c' in data) || data.Years_of_Experience__c is number)
+        && (!('Preferred_Mode__c' in data) || (data.Preferred_Mode__c is string && data.Preferred_Mode__c.size() <= 30 && data.Preferred_Mode__c in ['Online', 'Classroom', 'Hybrid']))
+        && (!('Basic_Verified__c' in data) || data.Basic_Verified__c is bool)
+        && (!('Discussion_Comments__c' in data) || (data.Discussion_Comments__c is string && data.Discussion_Comments__c.size() <= 1000))
+        && (!('WhatsApp_Opt_In__c' in data) || data.WhatsApp_Opt_In__c is bool)
+        && (!('Email_Opt_In__c' in data) || data.Email_Opt_In__c is bool)
+        && (!('extraFields' in data) || data.extraFields is map);
+    }
+
+    function isValidOpportunity(data) {
+      return data.keys().hasAll(['id', 'Name', 'AccountId', 'Amount', 'CloseDate', 'StageName', 'Probability', 'IsClosed', 'IsWon', 'OwnerId', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Name', 'AccountId', 'AccountName', 'Amount', 'ExpectedRevenue', 'CloseDate', 'StageName', 'Probability', 'ForecastCategoryName', 'LeadSource', 'IsClosed', 'IsWon', 'OwnerId', 'OwnerName', 'Course__c', 'CourseName__c', 'Primary_Contact__c', 'PrimaryContactName__c', 'NextStep', 'Loss_Reason__c', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 240
+        && data.AccountId is string && data.AccountId.size() <= 128
+        && (!('AccountName' in data) || (data.AccountName is string && data.AccountName.size() <= 200))
+        && data.Amount is number
+        && (!('ExpectedRevenue' in data) || data.ExpectedRevenue is number)
+        && data.CloseDate is string && data.CloseDate.size() <= 40
+        && data.StageName is string && data.StageName.size() <= 60 && data.StageName in ['Joined Demo', 'Fee Quote Shared', 'Fee Negotiation / EMI Review', 'On Hold / Next Batch', 'Closed Won', 'Closed Lost']
+        && data.Probability is number
+        && (!('ForecastCategoryName' in data) || (data.ForecastCategoryName is string && data.ForecastCategoryName.size() <= 40))
+        && (!('LeadSource' in data) || (data.LeadSource is string && data.LeadSource.size() <= 60 && data.LeadSource in ['Website / Digital', 'WhatsApp / Social', 'Phone / Walk-in', 'Referral', 'Campus / Event', 'Other']))
+        && data.IsClosed is bool
+        && data.IsWon is bool
+        && data.OwnerId is string && data.OwnerId.size() >= 1 && data.OwnerId.size() <= 128
+        && (!('OwnerName' in data) || (data.OwnerName is string && data.OwnerName.size() <= 160))
+        && (!('Course__c' in data) || (data.Course__c is string && data.Course__c.size() <= 128))
+        && (!('CourseName__c' in data) || (data.CourseName__c is string && data.CourseName__c.size() <= 200))
+        && (!('Primary_Contact__c' in data) || (data.Primary_Contact__c is string && data.Primary_Contact__c.size() <= 128))
+        && (!('PrimaryContactName__c' in data) || (data.PrimaryContactName__c is string && data.PrimaryContactName__c.size() <= 200))
+        && (!('NextStep' in data) || (data.NextStep is string && data.NextStep.size() <= 400))
+        && (!('Loss_Reason__c' in data) || (data.Loss_Reason__c is string && data.Loss_Reason__c.size() <= 300));
+    }
+
+    function isValidReferral(data) {
+      return data.keys().hasAll(['id', 'Name', 'Referrer__c', 'Status__c', 'Reward_Amount__c', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Name', 'Referrer__c', 'ReferrerName__c', 'Lead__c', 'LeadName__c', 'Opportunity__c', 'OpportunityName__c', 'Course_Name__c', 'Status__c', 'Reward_Amount__c', 'Notes__c', 'createdDate', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Name is string && data.Name.size() >= 1 && data.Name.size() <= 120
+        && data.Referrer__c is string && data.Referrer__c.size() >= 1 && data.Referrer__c.size() <= 128
+        && (!('ReferrerName__c' in data) || (data.ReferrerName__c is string && data.ReferrerName__c.size() <= 200))
+        && (!('Lead__c' in data) || (data.Lead__c is string && data.Lead__c.size() <= 128))
+        && (!('LeadName__c' in data) || (data.LeadName__c is string && data.LeadName__c.size() <= 200))
+        && (!('Opportunity__c' in data) || (data.Opportunity__c is string && data.Opportunity__c.size() <= 128))
+        && (!('OpportunityName__c' in data) || (data.OpportunityName__c is string && data.OpportunityName__c.size() <= 200))
+        && (!('Course_Name__c' in data) || (data.Course_Name__c is string && data.Course_Name__c.size() <= 200))
+        && data.Status__c is string && data.Status__c.size() <= 40 && data.Status__c in ['Pending', 'Approved', 'Rejected', 'Paid']
+        && data.Reward_Amount__c is number
+        && (!('Notes__c' in data) || (data.Notes__c is string && data.Notes__c.size() <= 500))
+        && (!('createdDate' in data) || (data.createdDate is string && data.createdDate.size() <= 40));
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['id', 'Subject', 'ActivityDate', 'Status', 'Priority', 'OwnerId', 'IsClosed', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'Subject', 'ActivityDate', 'Status', 'Priority', 'TaskSubtype', 'OwnerId', 'OwnerName', 'Description', 'IsClosed', 'IsHighPriority', 'Activity_Channel__c', 'Related_Object_Type__c', 'Related_Record_Id__c', 'Related_Record_Name__c', 'createdDate', 'createdById', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.Subject is string && data.Subject.size() >= 1 && data.Subject.size() <= 240
+        && data.ActivityDate is string && data.ActivityDate.size() <= 40
+        && data.Status is string && data.Status.size() <= 60 && data.Status in ['Not Started', 'In Progress', 'Completed', 'Waiting on someone else', 'Deferred']
+        && data.Priority is string && data.Priority.size() <= 20 && data.Priority in ['High', 'Normal', 'Low']
+        && (!('TaskSubtype' in data) || (data.TaskSubtype is string && data.TaskSubtype.size() <= 40))
+        && data.OwnerId is string && data.OwnerId.size() >= 1 && data.OwnerId.size() <= 128
+        && (!('OwnerName' in data) || (data.OwnerName is string && data.OwnerName.size() <= 160))
+        && (!('Description' in data) || (data.Description is string && data.Description.size() <= 1000))
+        && data.IsClosed is bool
+        && (!('IsHighPriority' in data) || data.IsHighPriority is bool)
+        && (!('Activity_Channel__c' in data) || (data.Activity_Channel__c is string && data.Activity_Channel__c.size() <= 40))
+        && (!('Related_Object_Type__c' in data) || (data.Related_Object_Type__c is string && data.Related_Object_Type__c.size() <= 40))
+        && (!('Related_Record_Id__c' in data) || (data.Related_Record_Id__c is string && data.Related_Record_Id__c.size() <= 128))
+        && (!('Related_Record_Name__c' in data) || (data.Related_Record_Name__c is string && data.Related_Record_Name__c.size() <= 200))
+        && (!('createdDate' in data) || (data.createdDate is string && data.createdDate.size() <= 40))
+        && (!('createdById' in data) || (data.createdById is string && data.createdById.size() <= 128));
+    }
+
+    function isValidWhatsAppMessage(data) {
+      return data.keys().hasAll(['id', 'direction', 'phone', 'senderName', 'text', 'status', 'relatedObjectType', 'relatedObjectId', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'waMessageId', 'phoneNumberId', 'direction', 'phone', 'senderName', 'templateName', 'messageType', 'text', 'status', 'timestamp', 'deliveryTimestamp', 'readTimestamp', 'errorReason', 'campaignId', 'campaignName', 'metaCampaignId', 'metaAdId', 'metaAdHeadline', 'referralSourcePlatform', 'relatedObjectType', 'relatedObjectId', 'relatedObjectName', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && (!('waMessageId' in data) || (data.waMessageId is string && data.waMessageId.size() <= 160))
+        && (!('phoneNumberId' in data) || (data.phoneNumberId is string && data.phoneNumberId.size() <= 128))
+        && data.direction is string && data.direction.size() <= 20 && data.direction in ['Inbound', 'Outbound']
+        && data.phone is string && data.phone.size() <= 40
+        && data.senderName is string && data.senderName.size() <= 160
+        && (!('templateName' in data) || (data.templateName is string && data.templateName.size() <= 120))
+        && (!('messageType' in data) || (data.messageType is string && data.messageType.size() <= 20 && data.messageType in ['text', 'template', 'interactive', 'image', 'document', 'other']))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && data.status is string && data.status.size() <= 20 && data.status in ['queued', 'sent', 'delivered', 'read', 'failed']
+        && (!('timestamp' in data) || (data.timestamp is string && data.timestamp.size() <= 40))
+        && (!('deliveryTimestamp' in data) || (data.deliveryTimestamp is string && data.deliveryTimestamp.size() <= 40))
+        && (!('readTimestamp' in data) || (data.readTimestamp is string && data.readTimestamp.size() <= 40))
+        && (!('errorReason' in data) || (data.errorReason is string && data.errorReason.size() <= 300))
+        && (!('campaignId' in data) || (data.campaignId is string && data.campaignId.size() <= 128))
+        && (!('campaignName' in data) || (data.campaignName is string && data.campaignName.size() <= 200))
+        && (!('metaCampaignId' in data) || (data.metaCampaignId is string && data.metaCampaignId.size() <= 128))
+        && (!('metaAdId' in data) || (data.metaAdId is string && data.metaAdId.size() <= 128))
+        && (!('metaAdHeadline' in data) || (data.metaAdHeadline is string && data.metaAdHeadline.size() <= 240))
+        && (!('referralSourcePlatform' in data) || (data.referralSourcePlatform is string && data.referralSourcePlatform.size() <= 20 && data.referralSourcePlatform in ['Facebook', 'Instagram', 'WhatsApp']))
+        && data.relatedObjectType is string && data.relatedObjectType.size() <= 40 && data.relatedObjectType in ['Lead', 'Contact', 'Opportunity']
+        && data.relatedObjectId is string && data.relatedObjectId.size() <= 128
+        && (!('relatedObjectName' in data) || (data.relatedObjectName is string && data.relatedObjectName.size() <= 200));
+    }
+
+    function isValidWhatsAppConfig(data) {
+      return data.keys().hasAll(['id', 'wabaId', 'primaryPhoneNumberId', 'monitoredNumbers', 'defaultAssignmentMethod', 'defaultLeadSource', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'wabaId', 'primaryPhoneNumberId', 'monitoredNumbers', 'defaultAssignmentMethod', 'defaultLeadSource', 'autoAcknowledgeEnabled', 'webhookStatus', 'connectionStatus', 'lastWebhookAt', 'lastTestedAt', 'healthSummary', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.wabaId is string && data.wabaId.size() <= 128
+        && data.primaryPhoneNumberId is string && data.primaryPhoneNumberId.size() <= 128
+        && data.monitoredNumbers is list && data.monitoredNumbers.size() <= 30 && (data.monitoredNumbers.size() == 0 || data.monitoredNumbers[0] is map)
+        && data.defaultAssignmentMethod is string && data.defaultAssignmentMethod.size() <= 40 && data.defaultAssignmentMethod in ['RoundRobin', 'CampaignBased', 'CourseBased', 'AvailabilityBased', 'Manual']
+        && data.defaultLeadSource is string && data.defaultLeadSource.size() <= 60 && data.defaultLeadSource in ['WhatsApp – Organic', 'WhatsApp – Unknown Campaign']
+        && (!('autoAcknowledgeEnabled' in data) || data.autoAcknowledgeEnabled is bool)
+        && (!('webhookStatus' in data) || (data.webhookStatus is string && data.webhookStatus.size() <= 20 && data.webhookStatus in ['Verified', 'Sandbox', 'Error']))
+        && (!('connectionStatus' in data) || (data.connectionStatus is string && data.connectionStatus.size() <= 30 && data.connectionStatus in ['Connected', 'Sandbox Ready', 'Disconnected', 'Error']))
+        && (!('lastWebhookAt' in data) || (data.lastWebhookAt is string && data.lastWebhookAt.size() <= 60))
+        && (!('lastTestedAt' in data) || (data.lastTestedAt is string && data.lastTestedAt.size() <= 60))
+        && (!('healthSummary' in data) || (data.healthSummary is string && data.healthSummary.size() <= 400));
+    }
+
+    function isValidWhatsAppWebhookLog(data) {
+      return data.keys().hasAll(['id', 'eventId', 'receivedAt', 'eventType', 'status', 'retryCount', 'summary', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'eventId', 'receivedAt', 'eventType', 'status', 'retryCount', 'errorMessage', 'phoneNumberId', 'fromPhone', 'matchedLeadId', 'matchedCampaignId', 'summary', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.eventId is string && data.eventId.size() >= 1 && data.eventId.size() <= 180
+        && data.receivedAt is string && data.receivedAt.size() <= 60
+        && data.eventType is string && data.eventType.size() <= 20 && data.eventType in ['message', 'status', 'unknown']
+        && data.status is string && data.status.size() <= 30 && data.status in ['Processed', 'Duplicate Skipped', 'Failed', 'Retried']
+        && data.retryCount is number
+        && (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 400))
+        && (!('phoneNumberId' in data) || (data.phoneNumberId is string && data.phoneNumberId.size() <= 128))
+        && (!('fromPhone' in data) || (data.fromPhone is string && data.fromPhone.size() <= 40))
+        && (!('matchedLeadId' in data) || (data.matchedLeadId is string && data.matchedLeadId.size() <= 128))
+        && (!('matchedCampaignId' in data) || (data.matchedCampaignId is string && data.matchedCampaignId.size() <= 128))
+        && data.summary is string && data.summary.size() <= 400;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'message', 'type', 'read', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'title', 'message', 'type', 'read', 'createdDate', 'link', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
+        && data.type is string && data.type.size() <= 20 && data.type in ['info', 'warning', 'success', 'task']
+        && data.read is bool
+        && (!('createdDate' in data) || (data.createdDate is string && data.createdDate.size() <= 40))
+        && (!('link' in data) || (data.link is string && data.link.size() <= 200));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'objectType', 'recordId', 'action', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userName', 'timestamp', 'objectType', 'recordId', 'action', 'fieldChanged', 'oldValue', 'newValue', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 160
+        && (!('timestamp' in data) || (data.timestamp is string && data.timestamp.size() <= 40))
+        && data.objectType is string && data.objectType.size() >= 1 && data.objectType.size() <= 60
+        && data.recordId is string && data.recordId.size() >= 1 && data.recordId.size() <= 128
+        && data.action is string && data.action.size() <= 30 && data.action in ['CREATE', 'UPDATE', 'DELETE', 'CONVERT', 'ASSIGN', 'APPROVE', 'REJECT', 'EMAIL', 'PASSWORD_RESET']
+        && (!('fieldChanged' in data) || (data.fieldChanged is string && data.fieldChanged.size() <= 120))
+        && (!('oldValue' in data) || (data.oldValue is string && data.oldValue.size() <= 400))
+        && (!('newValue' in data) || (data.newValue is string && data.newValue.size() <= 400));
+    }
+
+    function isValidCrmMeta(data) {
+      return data.keys().hasAll(['id', 'seeded', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'seeded', 'seededAt', 'seededByEmail', 'totalSeededDocs', 'rolesBootstrapped', 'companySettings', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.seeded is bool
+        && (!('seededAt' in data) || (data.seededAt is string && data.seededAt.size() <= 60))
+        && (!('seededByEmail' in data) || (data.seededByEmail is string && data.seededByEmail.size() <= 160))
+        && (!('totalSeededDocs' in data) || data.totalSeededDocs is number)
+        && (!('rolesBootstrapped' in data) || data.rolesBootstrapped is bool)
+        && (!('companySettings' in data) || data.companySettings is map);
+    }
+
+    function isValidDiscountApproval(data) {
+      return data.keys().hasAll(['id', 'requestCode', 'leadId', 'leadName', 'courseName', 'standardFee', 'discountType', 'requestedDiscountValue', 'discountAmountINR', 'discountPercent', 'netPayableFee', 'justification', 'requestedByUserId', 'requestedByName', 'requestedAt', 'status', 'quorumMode', 'approverUserIds', 'approverNames', 'approverEmails', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'requestCode', 'leadId', 'leadName', 'leadPhone', 'leadEmail', 'courseId', 'courseName', 'standardFee', 'discountType', 'requestedDiscountValue', 'discountAmountINR', 'discountPercent', 'netPayableFee', 'justification', 'requestedByUserId', 'requestedByName', 'requestedByEmail', 'requestedAt', 'status', 'quorumMode', 'approverUserIds', 'approverNames', 'approverEmails', 'decidedByUserId', 'decidedByName', 'decidedByEmail', 'decidedAt', 'decisionRemarks', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.requestCode is string && data.requestCode.size() >= 1 && data.requestCode.size() <= 40
+        && data.leadId is string && data.leadId.size() >= 1 && data.leadId.size() <= 128
+        && data.leadName is string && data.leadName.size() >= 1 && data.leadName.size() <= 200
+        && (!('leadPhone' in data) || (data.leadPhone is string && data.leadPhone.size() <= 40))
+        && (!('leadEmail' in data) || (data.leadEmail is string && data.leadEmail.size() <= 160))
+        && (!('courseId' in data) || (data.courseId is string && data.courseId.size() <= 128))
+        && data.courseName is string && data.courseName.size() >= 1 && data.courseName.size() <= 200
+        && data.standardFee is number && data.standardFee >= 0
+        && data.discountType is string && data.discountType.size() <= 20 && data.discountType in ['Fixed INR', 'Percentage']
+        && data.requestedDiscountValue is number && data.requestedDiscountValue >= 0
+        && data.discountAmountINR is number && data.discountAmountINR >= 0
+        && data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 100
+        && data.netPayableFee is number && data.netPayableFee >= 0
+        && data.justification is string && data.justification.size() >= 1 && data.justification.size() <= 1000
+        && data.requestedByUserId is string && data.requestedByUserId.size() >= 1 && data.requestedByUserId.size() <= 128
+        && data.requestedByName is string && data.requestedByName.size() >= 1 && data.requestedByName.size() <= 160
+        && (!('requestedByEmail' in data) || (data.requestedByEmail is string && data.requestedByEmail.size() <= 160))
+        && data.requestedAt is string && data.requestedAt.size() <= 40
+        && data.status is string && data.status.size() <= 30 && data.status in ['Pending Approval', 'Approved', 'Rejected', 'Withdrawn']
+        && data.quorumMode is string && data.quorumMode == 'ANY_ONE'
+        && data.approverUserIds is list && data.approverUserIds.size() <= 4
+        && data.approverNames is list && data.approverNames.size() <= 4
+        && data.approverEmails is list && data.approverEmails.size() <= 4
+        && (!('decidedByUserId' in data) || (data.decidedByUserId is string && data.decidedByUserId.size() <= 128))
+        && (!('decidedByName' in data) || (data.decidedByName is string && data.decidedByName.size() <= 160))
+        && (!('decidedByEmail' in data) || (data.decidedByEmail is string && data.decidedByEmail.size() <= 160))
+        && (!('decidedAt' in data) || (data.decidedAt is string && data.decidedAt.size() <= 40))
+        && (!('decisionRemarks' in data) || (data.decisionRemarks is string && data.decisionRemarks.size() <= 600));
+    }
+
+    function isValidApprovalConfig(data) {
+      return data.keys().hasAll(['id', 'isEnabled', 'quorumMode', 'maxApproverSlots', 'blockLeadConversionWhilePending', 'approvers', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'isEnabled', 'quorumMode', 'maxApproverSlots', 'blockLeadConversionWhilePending', 'maxRecommendedDiscountPercent', 'approvers', 'updatedBy', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.isEnabled is bool
+        && data.quorumMode is string && data.quorumMode == 'ANY_ONE'
+        && data.maxApproverSlots is number && data.maxApproverSlots >= 1 && data.maxApproverSlots <= 4
+        && data.blockLeadConversionWhilePending is bool
+        && (!('maxRecommendedDiscountPercent' in data) || (data.maxRecommendedDiscountPercent is number && data.maxRecommendedDiscountPercent >= 0 && data.maxRecommendedDiscountPercent <= 100))
+        && data.approvers is list && data.approvers.size() <= 4
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160));
+    }
+
+    function isValidEmailConfig(data) {
+      return data.keys().hasAll(['id', 'isEnabled', 'senderDisplayName', 'notifyManagersOnDiscountRequest', 'notifyCounsellorOnDiscountDecision', 'notifyOtherManagersOnResolution', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'isEnabled', 'senderDisplayName', 'replyToEmail', 'notifyManagersOnDiscountRequest', 'notifyCounsellorOnDiscountDecision', 'notifyOtherManagersOnResolution', 'lastTestedAt', 'lastTestStatus', 'lastTestSummary', 'updatedBy', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.isEnabled is bool
+        && data.senderDisplayName is string && data.senderDisplayName.size() >= 1 && data.senderDisplayName.size() <= 160
+        && (!('replyToEmail' in data) || (data.replyToEmail is string && data.replyToEmail.size() <= 160))
+        && data.notifyManagersOnDiscountRequest is bool
+        && data.notifyCounsellorOnDiscountDecision is bool
+        && data.notifyOtherManagersOnResolution is bool
+        && (!('lastTestedAt' in data) || (data.lastTestedAt is string && data.lastTestedAt.size() <= 60))
+        && (!('lastTestStatus' in data) || (data.lastTestStatus is string && data.lastTestStatus in ['Sent', 'Sandbox Logged', 'Failed']))
+        && (!('lastTestSummary' in data) || (data.lastTestSummary is string && data.lastTestSummary.size() <= 400))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 160));
+    }
+
+    function isValidEmailLog(data) {
+      return data.keys().hasAll(['id', 'triggerType', 'toEmails', 'subject', 'bodyPreview', 'status', 'providerMode', 'sentAt', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'triggerType', 'toEmails', 'ccEmails', 'subject', 'bodyPreview', 'status', 'providerMode', 'messageId', 'errorMessage', 'relatedObjectType', 'relatedRecordId', 'relatedRecordName', 'approvalRequestId', 'sentByUserId', 'sentByName', 'sentAt', 'firebaseOwnerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.triggerType is string && data.triggerType.size() <= 40 && data.triggerType in ['DISCOUNT_REQUEST', 'DISCOUNT_APPROVED', 'DISCOUNT_REJECTED', 'DIRECT_CRM_EMAIL', 'TEST_EMAIL', 'STAFF_WELCOME']
+        && data.toEmails is list && data.toEmails.size() <= 20
+        && (!('ccEmails' in data) || (data.ccEmails is list && data.ccEmails.size() <= 20))
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 240
+        && data.bodyPreview is string && data.bodyPreview.size() <= 600
+        && data.status is string && data.status.size() <= 30 && data.status in ['Sent', 'Sandbox Logged', 'Failed']
+        && data.providerMode is string && data.providerMode.size() <= 30 && data.providerMode in ['Gmail SMTP', 'Sandbox']
+        && (!('messageId' in data) || (data.messageId is string && data.messageId.size() <= 200))
+        && (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 400))
+        && (!('relatedObjectType' in data) || (data.relatedObjectType is string && data.relatedObjectType.size() <= 40))
+        && (!('relatedRecordId' in data) || (data.relatedRecordId is string && data.relatedRecordId.size() <= 128))
+        && (!('relatedRecordName' in data) || (data.relatedRecordName is string && data.relatedRecordName.size() <= 200))
+        && (!('approvalRequestId' in data) || (data.approvalRequestId is string && data.approvalRequestId.size() <= 128))
+        && (!('sentByUserId' in data) || (data.sentByUserId is string && data.sentByUserId.size() <= 128))
+        && (!('sentByName' in data) || (data.sentByName is string && data.sentByName.size() <= 160))
+        && data.sentAt is string && data.sentAt.size() <= 40;
+    }
+
+    // =========================================================================
+    // CONNECTION CHECK & BOOTSTRAPPED ADMINS
+    // =========================================================================
+    match /test/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isAdmin() && isValidId(adminUid);
+      allow list: if isAdmin() && existing().uid is string;
+      allow create, update, delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // =========================================================================
+    // SV CRM FIRESTORE COLLECTIONS (Hardened Email/Password + RBAC Ruleset)
+    // =========================================================================
+    match /crm_auth_directory/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidAuthDirectory(incoming())
+        && hasValidEnvelopeOnCreate(incoming(), uid)
+        && (
+          isAdmin()
+          || (
+            isFirstTimeAdminClaim()
+            && uid == request.auth.uid
+            && incoming().role == 'Super Admin'
+            && incoming().isActive == true
+            && incoming().isFrozen == false
+            && existsAfter(/databases/$(database)/documents/crm_meta/auth_bootstrap_lock)
+          )
+        );
+      allow update: if isAdmin() && isValidId(uid) && isValidAuthDirectory(incoming()) && hasValidEnvelopeOnUpdate(incoming(), uid);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /crm_roles/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidCrmRole(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidCrmRole(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_profiles/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidCrmProfile(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidCrmProfile(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_permission_sets/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidCrmPermissionSet(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidCrmPermissionSet(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_users/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidCrmUser(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidCrmUser(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        (existing().firebaseUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['LastLoginDate', 'PasswordResetRequired', 'updatedAt']))
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_queues/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidAllocationQueue(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidAllocationQueue(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_sla_policy/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidSLAPolicy(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidSLAPolicy(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_sla_events/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidSLAEvent(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidSLAEvent(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_courses/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidCourse(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidCourse(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_campaigns/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidCampaign(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidCampaign(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        (existing().Status != 'Completed'
+          && existing().Status != 'Aborted'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['Name', 'IsActive', 'Type', 'Status', 'StartDate', 'EndDate', 'BudgetedCost', 'ActualCost', 'ExpectedRevenue', 'NumberOfLeads', 'NumberOfConvertedLeads', 'Enrolments_Count__c', 'Channel_Type__c', 'Meta_Campaign_Id__c', 'Meta_Ad_Ids__c', 'Source_Platform__c', 'Assigned_WA_Number_Id__c', 'Total_WA_Enquiries__c', 'Unique_WA_Leads__c', 'Duplicate_WA_Enquiries__c', 'Meta_Ad_Spend__c', 'Description', 'OwnerId', 'OwnerName', 'updatedAt']))
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_referrers/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidReferrer(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidReferrer(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['Name', 'Referrer_Type__c', 'Phone__c', 'Email__c', 'Bank_UPI_Details__c', 'Total_Referrals__c', 'Total_Earned__c', 'OwnerId', 'OwnerName', 'updatedAt'])
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_accounts/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidAccount(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidAccount(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['Name', 'Type', 'Industry', 'Phone', 'Website', 'BillingCity', 'BillingState', 'BillingCountry', 'Account_Category__c', 'Email__c', 'Description', 'OwnerId', 'OwnerName', 'lastModifiedDate', 'updatedAt'])
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_contacts/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidContact(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidContact(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['Salutation', 'FirstName', 'LastName', 'Name', 'AccountId', 'AccountName', 'Title', 'Department', 'Phone', 'Email', 'MailingCity', 'MailingState', 'Contact_Type__c', 'Course_Interested__c', 'OwnerId', 'OwnerName', 'lastModifiedDate', 'updatedAt'])
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_leads/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidLead(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidLead(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        (existing().Status != 'Converted'
+          && existing().Status != 'Not Converted'
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['OwnerId', 'OwnerName', 'Allocation_Queue_Id__c', 'Allocation_Queue_Name__c', 'Queue_Status__c', 'SLA_Status__c', 'SLA_Reassign_Count__c', 'extraFields', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['FirstName', 'LastName', 'Name', 'Company', 'Phone', 'Email', 'City', 'LeadSource', 'Status', 'Rating', 'Description', 'IsConverted', 'OwnerId', 'OwnerName', 'Course__c', 'CourseName__c', 'Training_Type__c', 'Campaign__c', 'CampaignName__c', 'Channel_Source__c', 'Qualification__c', 'Years_of_Experience__c', 'Preferred_Mode__c', 'Basic_Verified__c', 'Discussion_Comments__c', 'WhatsApp_Opt_In__c', 'Email_Opt_In__c', 'extraFields', 'updatedAt'])
+          ))
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_opportunities/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidOpportunity(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidOpportunity(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        (existing().StageName != 'Closed Won'
+          && existing().StageName != 'Closed Lost'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['Name', 'AccountId', 'AccountName', 'Amount', 'ExpectedRevenue', 'CloseDate', 'StageName', 'Probability', 'ForecastCategoryName', 'LeadSource', 'IsClosed', 'IsWon', 'OwnerId', 'OwnerName', 'Course__c', 'CourseName__c', 'Primary_Contact__c', 'PrimaryContactName__c', 'NextStep', 'Loss_Reason__c', 'updatedAt']))
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_referrals/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidReferral(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidReferral(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        (existing().Status__c != 'Paid'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['Status__c', 'Reward_Amount__c', 'Notes__c', 'updatedAt']))
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_tasks/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidTask(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidTask(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['Subject', 'ActivityDate', 'Status', 'Priority', 'Description', 'IsClosed', 'IsHighPriority', 'OwnerId', 'OwnerName', 'updatedAt'])
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_wa_messages/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidWhatsAppMessage(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidWhatsAppMessage(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryTimestamp', 'readTimestamp', 'errorReason', 'updatedAt'])
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_wa_config/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidWhatsAppConfig(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidWhatsAppConfig(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_wa_webhook_logs/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidWhatsAppWebhookLog(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidWhatsAppWebhookLog(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_discount_approvals/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidDiscountApproval(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidDiscountApproval(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        existing().status == 'Pending Approval'
+        || incoming().diff(existing()).affectedKeys().hasOnly(['decisionRemarks', 'updatedAt'])
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_approval_config/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidApprovalConfig(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidApprovalConfig(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_email_config/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isAdmin() && isValidId(docId) && isValidEmailConfig(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidEmailConfig(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_email_logs/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidEmailLog(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidEmailLog(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_notifications/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidNotification(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isActiveCrmUser() && isValidId(docId) && isValidNotification(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+        isAdmin() ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_audit_logs/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isActiveCrmUser() && isValidId(docId) && isValidAuditLog(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdmin() && isValidId(docId) && isValidAuditLog(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /crm_meta/{docId} {
+      allow get: if isActiveCrmUser() && isValidId(docId);
+      allow list: if isActiveCrmUser();
+      allow create: if isSignedIn()
+        && isValidId(docId)
+        && isValidCrmMeta(incoming())
+        && hasValidEnvelopeOnCreate(incoming(), docId)
+        && (
+          isAdmin()
+          || (
+            isFirstTimeAdminClaim()
+            && docId == 'auth_bootstrap_lock'
+            && existsAfter(/databases/$(database)/documents/crm_auth_directory/$(request.auth.uid))
+          )
+        );
+      allow update: if isAdmin() && isValidId(docId) && docId != 'auth_bootstrap_lock' && isValidCrmMeta(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdmin() && isValidId(docId) && docId != 'auth_bootstrap_lock';
+    }
+  }
+}
