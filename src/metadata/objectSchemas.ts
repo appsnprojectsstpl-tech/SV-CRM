@@ -234,9 +234,7 @@ export const OBJECT_SCHEMAS: Record<string, ObjectSchema> = {
         required: true,
         picklistOptions: [
           'Joined Demo',
-          'Fee Quote Shared',
-          'Fee Negotiation / EMI Review',
-          'On Hold / Next Batch',
+          'Fee Quote & EMI',
           'Closed Won',
           'Closed Lost',
         ],

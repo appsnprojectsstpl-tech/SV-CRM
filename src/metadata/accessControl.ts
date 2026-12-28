@@ -305,7 +305,7 @@ export function getObjectKeyForTab(tabKey: string): string | undefined {
  * Selects the default owner for an Opportunity created via Lead Conversion.
  * If the converting user cannot edit Opportunities (e.g., Counsellor), routes
  * ownership directly to an active Admin (with Super Admin fallback) so Admin / Super Admin
- * manages batch enrolment & Opportunity closing (Closed Won / Closed Lost / On Hold).
+ * manages batch enrolment & Opportunity closing (Closed Won / Closed Lost).
  */
 export function resolveConvertedOpportunityOwner(
   convertingUser: User,

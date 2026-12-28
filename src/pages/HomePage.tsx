@@ -173,7 +173,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuickCreat
               <p className="text-xs text-slate-600 mt-0.5">
                 {firebaseUser ? (
                   <>
-                    Connected as <span className="font-semibold text-slate-800">{firebaseUser.email}</span> ·{' '}
+                    Connected as{' '}
+                    <span className="font-semibold text-slate-800">
+                      {firebaseUser.isAnonymous
+                        ? 'Anonymous Tester (Shared Sync)'
+                        : firebaseUser.email}
+                    </span>{' '}
+                    ·{' '}
                     <span className="font-mono font-bold text-[#1E5BC6]">{totalLiveFirestoreDocs}</span> live
                     document(s) synced across {FIRESTORE_SCHEMA_CATALOG.length} collections.
                   </>
@@ -184,7 +190,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuickCreat
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
             <button
               type="button"
               onClick={() => {

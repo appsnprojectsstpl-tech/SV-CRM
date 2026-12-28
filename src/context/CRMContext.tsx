@@ -20,11 +20,14 @@ import {
   provisionStaffEmailPasswordAccount,
   registerFirstRunSuperAdmin,
   sendStaffPasswordResetEmail,
+  signInAnonymouslyForTesting,
   signInWithEmailPassword,
   signOutFirebase,
+  testConnection,
 } from '../firebase/firebase';
 import {
   bootstrapCleanSuperAdminWorkspace,
+  buildDummyDatasetByCollection,
   deleteDocumentFromFirestore,
   fetchAllFirestoreCollections,
   fetchMyAuthDirectoryEntry,
@@ -39,7 +42,11 @@ import {
   upsertAuthDirectoryEntry,
   upsertDocumentToFirestore,
 } from '../firebase/crmFirestore';
-import { FirestoreCollectionName } from '../firebase/crmSerializers';
+import {
+  FIRESTORE_COLLECTIONS_ORDER,
+  FIRESTORE_SCHEMA_CATALOG,
+  FirestoreCollectionName,
+} from '../firebase/crmSerializers';
 import {
   acknowledgeWhatsAppEvents,
   fetchPendingWhatsAppEvents,
@@ -55,6 +62,15 @@ import {
   resolveAuthenticatedCrmUser,
 } from '../utils/authPolicy';
 import { exportFullCrmToExcel } from '../utils/excelExport';
+import {
+  ACTIVE_TEST_USER_STORAGE_KEY,
+  AUTH_BYPASS_FOR_TESTING,
+  getSelectableRoleUsers,
+  resolveInitialRoleUser,
+  resolveRoleUserSwitch,
+} from '../utils/roleSwitcherPolicy';
+
+export { AUTH_BYPASS_FOR_TESTING };
 
 export interface ToastMessage {
   id: string;
@@ -76,9 +92,12 @@ export interface FirstRunAdminSetupPayload {
 
 interface CRMContextType {
   authStatus: AuthStatus;
+  isAuthBypassed: boolean;
   authErrorMessage: string | null;
   clearAuthError: () => void;
   currentUser: User;
+  availableRoleUsers: User[];
+  switchActiveRoleUser: (userId: string) => void;
   capabilities: UserCapabilities;
   setCurrentUser: (user: User) => void;
   currentAppMode: CRMAppMode;
@@ -131,6 +150,7 @@ interface CRMContextType {
   exportFullCrmWorkbook: () => void;
   refreshFirestoreData: (targetUser?: FirebaseUser | null) => Promise<void>;
   loadDummyDataToCloud: (overwriteExisting?: boolean) => Promise<SeedRunSummary | null>;
+  connectAnonymousSync: () => Promise<boolean>;
   syncWhatsAppServerEvents: (manual?: boolean) => Promise<{ processed: number; lastLeadId?: string }>;
 }
 
@@ -190,10 +210,20 @@ function buildSuperAdminRecord(params: {
   );
 }
 
+function resolveInitialTestUser(): User {
+  const storedId =
+    typeof localStorage !== 'undefined' ? localStorage.getItem(ACTIVE_TEST_USER_STORAGE_KEY) : null;
+  return resolveInitialRoleUser(repository.getUsers(), storedId, ANONYMOUS_PLACEHOLDER_USER);
+}
+
 export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [authStatus, setAuthStatus] = useState<AuthStatus>('checking');
+  const [authStatus, setAuthStatus] = useState<AuthStatus>(() =>
+    AUTH_BYPASS_FOR_TESTING ? 'authenticated' : 'checking'
+  );
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
-  const [currentUser, setCurrentUser] = useState<User>(ANONYMOUS_PLACEHOLDER_USER);
+  const [currentUser, setCurrentUser] = useState<User>(() =>
+    AUTH_BYPASS_FOR_TESTING ? resolveInitialTestUser() : ANONYMOUS_PLACEHOLDER_USER
+  );
   const [currentAppMode, setCurrentAppMode] = useState<CRMAppMode>('Sales');
   const [activeTab, setActiveTab] = useState<string>('Home');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -303,7 +333,9 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [firebaseUser, refreshData]
   );
 
-  // Single source of truth: Firebase Auth state listener gates all workspace access & Firestore reads
+  // Single source of truth: Firebase Auth state listener gates all workspace access & Firestore reads.
+  // When AUTH_BYPASS_FOR_TESTING is true, unauthenticated browsers automatically acquire a real
+  // Firebase Anonymous Auth UID so testers share live Cloud Firestore data while keeping rules authenticated.
   useEffect(() => {
     let activeSessionToken = 0;
 
@@ -314,6 +346,14 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (!fbUser) {
         repository.setFirestoreSyncSink(undefined);
+        if (AUTH_BYPASS_FOR_TESTING) {
+          setCurrentUser(prev =>
+            prev.id !== 'unauthenticated' ? prev : resolveInitialTestUser()
+          );
+          setFirestoreError(null);
+          setAuthStatus('authenticated');
+          return;
+        }
         repository.clearWorkspaceForSignOut();
         setCurrentUser(ANONYMOUS_PLACEHOLDER_USER);
         setFirestoreSnapshots({});
@@ -325,6 +365,70 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // First-run Super Admin setup writes workspace docs and transitions authStatus itself
       if (setupInFlightRef.current) {
+        return;
+      }
+
+      // Authenticated connectivity check once a valid Firebase Auth UID is active
+      void testConnection();
+
+      // Anonymous testing session: hydrate shared Cloud Firestore records cleanly while keeping Role Switcher active
+      if (fbUser.isAnonymous && AUTH_BYPASS_FOR_TESTING) {
+        setFirestoreLoading(true);
+        setFirestoreError(null);
+        try {
+          const [meta, allSnaps] = await Promise.all([
+            fetchSeedStatusMeta(fbUser),
+            fetchAllFirestoreCollections(fbUser, snap => {
+              if (sessionToken === activeSessionToken) {
+                setFirestoreSnapshots(prev => ({ ...prev, [snap.collectionName]: snap }));
+              }
+            }),
+          ]);
+          if (sessionToken !== activeSessionToken) return;
+          setSeedMeta(meta);
+          setFirestoreSnapshots(allSnaps);
+
+          const hydratedPayload: Partial<Record<string, Record<string, any>[]>> = {};
+          for (const [colName, snap] of Object.entries(allSnaps)) {
+            if (snap && snap.docs.length > 0) {
+              hydratedPayload[colName] = snap.docs;
+            }
+          }
+          if (Object.keys(hydratedPayload).length > 0) {
+            repository.hydrateFromFirestore(hydratedPayload, { replaceMissingWithEmpty: false });
+          }
+          attachWriteThroughSink(fbUser);
+          setCurrentUser(prev =>
+            prev.id !== 'unauthenticated' ? prev : resolveInitialTestUser()
+          );
+          setAuthErrorMessage(null);
+          setAuthStatus('authenticated');
+          setDataTick(prev => prev + 1);
+        } catch (err) {
+          if (sessionToken !== activeSessionToken) return;
+          const msg = err instanceof Error ? err.message : String(err);
+          setFirestoreError(msg);
+          setCurrentUser(prev =>
+            prev.id !== 'unauthenticated' ? prev : resolveInitialTestUser()
+          );
+          setAuthStatus('authenticated');
+        } finally {
+          if (sessionToken === activeSessionToken) {
+            setFirestoreLoading(false);
+          }
+        }
+        return;
+      }
+
+      if (AUTH_BYPASS_FOR_TESTING && !fbUser.isAnonymous) {
+        repository.setFirestoreSyncSink(undefined);
+        setFirebaseUser(null);
+        setCurrentUser(prev =>
+          prev.id !== 'unauthenticated' ? prev : resolveInitialTestUser()
+        );
+        setFirestoreError(null);
+        setAuthErrorMessage(null);
+        setAuthStatus('authenticated');
         return;
       }
 
@@ -525,7 +629,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [attachWriteThroughSink, refreshFirestoreData]);
 
-  // Live bounded Claim Pool listener — only active when fully authenticated
+  // Live bounded Claim Pool listener — active for both real staff sessions and Anonymous Auth testers
   useEffect(() => {
     if (authStatus !== 'authenticated' || !firebaseUser) {
       return;
@@ -627,11 +731,32 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const sendPasswordReset = useCallback(async (email: string): Promise<void> => {
+    if (AUTH_BYPASS_FOR_TESTING && (!firebaseUser || firebaseUser.isAnonymous)) {
+      return;
+    }
     await sendStaffPasswordResetEmail(email);
-  }, []);
+  }, [firebaseUser]);
 
   const signOutUser = useCallback(async () => {
     try {
+      if (AUTH_BYPASS_FOR_TESTING) {
+        const superAdmin =
+          repository.getUsers().find(u => (u.UserRoleName || u.role) === 'Super Admin' && u.IsActive !== false) ||
+          resolveInitialTestUser();
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(ACTIVE_TEST_USER_STORAGE_KEY, superAdmin.id);
+        }
+        setCurrentUser(superAdmin);
+        setActiveTab('Home');
+        setCurrentAppMode('Sales');
+        setDataTick(prev => prev + 1);
+        showToast(
+          'Session Switched to Super Admin',
+          `Authentication is bypassed for testing. Active user set to ${superAdmin.Name}.`,
+          'info'
+        );
+        return;
+      }
       repository.setFirestoreSyncSink(undefined);
       await signOutFirebase();
       repository.clearWorkspaceForSignOut();
@@ -649,9 +774,40 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [showToast]);
 
+  const availableRoleUsers = useMemo(() => {
+    void dataTick;
+    return getSelectableRoleUsers(repository.getUsers());
+  }, [dataTick]);
+
+  const switchActiveRoleUser = useCallback(
+    (userId: string) => {
+      const target = resolveRoleUserSwitch(repository.getUsers(), userId);
+      if (!target) return;
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(ACTIVE_TEST_USER_STORAGE_KEY, target.id);
+      }
+      setCurrentUser(target);
+      const nextCaps = getUserCapabilities(
+        target,
+        repository.getProfiles(),
+        repository.getPermissionSets()
+      );
+      if (!nextCaps.allowedAppModes.includes(currentAppMode)) {
+        setCurrentAppMode(nextCaps.allowedAppModes[0] || 'Sales');
+      }
+      setDataTick(prev => prev + 1);
+      showToast(
+        `Active Role: ${target.UserRoleName || target.role}`,
+        `Operating as ${target.Name || target.name} (${target.UserRoleName || target.role}).`,
+        'info'
+      );
+    },
+    [currentAppMode, showToast]
+  );
+
   const syncStaffUserDirectoryEntry = useCallback(
     async (user: User) => {
-      if (!firebaseUser || !user.firebaseUid) return;
+      if (!firebaseUser || firebaseUser.isAnonymous || !user.firebaseUid) return;
       await upsertAuthDirectoryEntry(
         {
           id: user.firebaseUid,
@@ -684,10 +840,6 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       passwordSetupError?: string;
       welcomeEmail: StaffWelcomeEmailResult;
     }> => {
-      if (!firebaseUser) {
-        throw new Error('You must be signed in as an Administrator to provision staff accounts.');
-      }
-
       const normalizedOpts =
         typeof options === 'string'
           ? { temporaryPassword: options, onboardingMode: 'manual_handover' as StaffOnboardingMode }
@@ -697,15 +849,45 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             };
 
       const onboardingMode = normalizedOpts.onboardingMode;
-      const authBootstrapPassword =
-        onboardingMode === 'manual_handover' && normalizedOpts.temporaryPassword
-          ? normalizedOpts.temporaryPassword
-          : generateTemporaryPassword(16);
-
       const cleanEmail = normalizeEmail(String(userData.Email || userData.email || ''));
       const fullName = `${String(userData.FirstName || '').trim()} ${String(
         userData.LastName || ''
       ).trim()}`.trim();
+
+      if ((!firebaseUser || firebaseUser.isAnonymous) && AUTH_BYPASS_FOR_TESTING) {
+        const created = repository.createUser(
+          {
+            ...userData,
+            Email: cleanEmail,
+            Username: cleanEmail,
+            PasswordResetRequired: false,
+            avatar: userData.avatar || buildDefaultAvatar(fullName),
+          },
+          currentUserRef.current
+        );
+        const welcomeEmail = await sendStaffWelcomeEmailWorkflow(
+          created,
+          currentUserRef.current,
+          { onboardingMode }
+        );
+        refreshData();
+        return {
+          user: created,
+          firebaseUid: created.firebaseUid || '',
+          onboardingMode,
+          passwordSetupEmailSent: false,
+          welcomeEmail,
+        };
+      }
+
+      if (!firebaseUser) {
+        throw new Error('You must be signed in as an Administrator to provision staff accounts.');
+      }
+
+      const authBootstrapPassword =
+        onboardingMode === 'manual_handover' && normalizedOpts.temporaryPassword
+          ? normalizedOpts.temporaryPassword
+          : generateTemporaryPassword(16);
 
       // Capture admin user reference before secondary auth provisioning to prevent auth state shift interference
       const adminFirebaseUser = auth.currentUser;
@@ -794,7 +976,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = repository.deleteUser(targetUser.id, currentUserRef.current);
       if (res.deleted && firebaseUser) {
         await deleteDocumentFromFirestore('crm_users', targetUser.id);
-        if (targetUser.firebaseUid) {
+        if (targetUser.firebaseUid && !firebaseUser.isAnonymous) {
           await deleteDocumentFromFirestore('crm_auth_directory', targetUser.firebaseUid).catch(() => {});
         }
       }
@@ -811,7 +993,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const ops: Promise<void>[] = [
             deleteDocumentFromFirestore('crm_users', pendingUser.id).catch(() => {}),
           ];
-          if (pendingUser.firebaseUid) {
+          if (pendingUser.firebaseUid && !firebaseUser.isAnonymous) {
             ops.push(
               deleteDocumentFromFirestore('crm_auth_directory', pendingUser.firebaseUid).catch(() => {})
             );
@@ -853,6 +1035,70 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const loadDummyDataToCloud = useCallback(
     async (overwriteExisting = false): Promise<SeedRunSummary | null> => {
+      if (!firebaseUser && AUTH_BYPASS_FOR_TESTING) {
+        setIsSeeding(true);
+        setFirestoreError(null);
+        try {
+          repository.resetToSeedData();
+          const pseudoUser = {
+            uid: currentUserRef.current.id || 'sandbox-admin',
+            email: currentUserRef.current.Email || BOOTSTRAPPED_ADMIN_EMAIL,
+            displayName: currentUserRef.current.Name || 'Super Admin',
+          } as FirebaseUser;
+          const dataset = buildDummyDatasetByCollection(pseudoUser);
+          const nowIso = new Date().toISOString();
+          const nextSnapshots: Partial<Record<FirestoreCollectionName, FirestoreCollectionSnapshot>> = {};
+          const steps: SeedStepProgress[] = FIRESTORE_COLLECTIONS_ORDER.map(colName => {
+            const catalog = FIRESTORE_SCHEMA_CATALOG.find(c => c.collectionName === colName);
+            const docs = dataset[colName] || [];
+            nextSnapshots[colName] = {
+              collectionName: colName,
+              count: docs.length,
+              docs,
+              fetchedAt: nowIso,
+            };
+            return {
+              collectionName: colName,
+              label: catalog?.label || colName,
+              status: 'done',
+              writtenCount: docs.length,
+              skippedCount: 0,
+              totalInBatch: docs.length,
+              durationMs: 12,
+            };
+          });
+          const totalWritten = steps.reduce((sum, s) => sum + s.writtenCount, 0);
+          const summary: SeedRunSummary = {
+            totalWritten,
+            totalSkipped: 0,
+            collectionsProcessed: steps.length,
+            seededAt: nowIso,
+            steps,
+          };
+          setFirestoreSnapshots(nextSnapshots);
+          setSeedProgress(steps);
+          setLastSeedSummary(summary);
+          setSeedMeta({
+            seeded: true,
+            seededAt: nowIso,
+            seededByEmail: currentUserRef.current.Email || BOOTSTRAPPED_ADMIN_EMAIL,
+            totalSeededDocs: totalWritten,
+            rolesBootstrapped: true,
+          });
+          const syncedUser = resolveInitialTestUser();
+          setCurrentUser(syncedUser);
+          refreshData();
+          showToast(
+            'Sample CRM Data Loaded',
+            `Loaded ${totalWritten} dummy records across ${steps.length} SV CRM collections (4 roles, 2 queues, courses, leads & pipeline).`,
+            'success'
+          );
+          return summary;
+        } finally {
+          setIsSeeding(false);
+        }
+      }
+
       if (!firebaseUser) {
         showToast('Sign-In Required', 'Sign in with your Super Admin account to load sample data.', 'warning');
         return null;
@@ -892,6 +1138,29 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [firebaseUser, refreshFirestoreData, showToast]
   );
+
+  const connectAnonymousSync = useCallback(async (): Promise<boolean> => {
+    setFirestoreError(null);
+    try {
+      await signInAnonymouslyForTesting();
+      showToast(
+        'Cloud Sync Connected',
+        'Connected to Cloud Firestore via Firebase Anonymous Auth.',
+        'success'
+      );
+      return true;
+    } catch (anonErr) {
+      const msg = anonErr instanceof Error ? anonErr.message : String(anonErr);
+      const isProviderDisabled =
+        msg.includes('admin-restricted-operation') || msg.includes('operation-not-allowed');
+      setFirestoreError(
+        isProviderDisabled
+          ? `Anonymous Sign-In is disabled in Firebase project "${FIREBASE_CONFIG.projectId}". Open Firebase Console -> Authentication -> Sign-in method -> Anonymous -> Enable & Save to use shared Cloud Sync.`
+          : `Unable to connect Anonymous Auth (${msg}). Continuing in local browser mode.`
+      );
+      return false;
+    }
+  }, [showToast]);
 
   useEffect(() => {
     if (authStatus === 'authenticated' && currentUser && currentUser.id !== 'unauthenticated') {
@@ -1041,6 +1310,23 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const resetDemoData = () => {
     if (!currentUser || currentUser.id === 'unauthenticated') return;
+    if (AUTH_BYPASS_FOR_TESTING && !firebaseUser) {
+      repository.resetToSeedData();
+      setCurrentUser(resolveInitialTestUser());
+      setCurrentAppMode('Sales');
+      setActiveTab('Home');
+      refreshData();
+      showToast('Demo Dataset Restored', 'All SV CRM dummy data, 4 roles, and queues restored cleanly.', 'success');
+      return;
+    }
+    if (AUTH_BYPASS_FOR_TESTING && firebaseUser?.isAnonymous) {
+      repository.resetToSeedData();
+      setCurrentAppMode('Sales');
+      setActiveTab('Home');
+      showToast('Cache Reset', 'Reloading shared records from Cloud Firestore.', 'info');
+      void refreshFirestoreData(firebaseUser, false);
+      return;
+    }
     repository.initializeCleanWorkspace(currentUser);
     setCurrentAppMode('Sales');
     setActiveTab('Home');
@@ -1062,9 +1348,12 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <CRMContext.Provider
       value={{
         authStatus,
+        isAuthBypassed: AUTH_BYPASS_FOR_TESTING,
         authErrorMessage,
         clearAuthError,
         currentUser,
+        availableRoleUsers,
+        switchActiveRoleUser,
         capabilities,
         setCurrentUser,
         currentAppMode,
@@ -1101,6 +1390,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exportFullCrmWorkbook,
         refreshFirestoreData,
         loadDummyDataToCloud,
+        connectAnonymousSync,
         syncWhatsAppServerEvents,
       }}
     >

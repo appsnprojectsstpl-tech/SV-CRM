@@ -1,7 +1,7 @@
 /**
  * SV CRM - Dynamic Counsellor Allocation Queues & Configurable SLA Escalation Engine
- * Pure, deterministic functions powering 3 specialized Lead Queues, capacity/shift enforcement,
- * load balancing (LeastLoad, WeightedCapacity, RoundRobin, QueueClaiming), and background SLA sweeps.
+ * Pure, deterministic functions powering 2 distributed Counsellor Queues, First-Available routing,
+ * 15-minute grace window auto-reassignment, capacity/shift enforcement, and background SLA sweeps.
  */
 
 import {
@@ -89,55 +89,44 @@ export function createDefaultAllocationQueues(): AllocationQueue[] {
   return [
     {
       id: 'queue-1',
-      name: 'Analytics & Tech Social Queue',
-      developerName: 'SV_Analytics_Tech_Queue',
+      name: 'Queue 1 — Analytics, Tech & Marketing',
+      developerName: 'SV_Analytics_Tech_Queue_1',
       description:
-        'Routes Meta, Google Ads & Social Media leads for Data Analytics and Software & Tech programs using live Least-Load balancing.',
+        'Assigns Data Analytics, Software & Tech, and Digital Marketing leads to the first available counsellor (Amitabh Verma -> Neha Kulkarni) with a 15-minute grace window.',
       isActive: true,
       priority: 1,
-      assignmentMode: 'LeastLoad',
-      enforceShiftLimits: true,
+      assignmentMode: 'FirstAvailable',
+      enforceShiftLimits: false,
       claimTimeoutMinutes: 15,
       roundRobinCursor: 0,
       criteria: {
         campaignIds: ['cmp-1', 'cmp-2'],
-        trainingTypes: ['Data Analytics', 'Software & Tech'],
+        trainingTypes: ['Data Analytics', 'Software & Tech', 'Digital Marketing'],
         channelSources: ['Facebook', 'Instagram', 'Google Ads'],
-        courseKeywords: ['Analytics', 'Data', 'Tech', 'AI', 'Cloud', 'Full Stack'],
+        courseKeywords: ['Analytics', 'Data', 'Tech', 'AI', 'Cloud', 'Full Stack', 'Marketing', 'Power BI', 'Tableau'],
       },
       members: [
         {
           userId: 'usr-3',
           userName: 'Amitabh Verma',
           weight: 2,
-          maxActiveLeads: 12,
-          shiftStartHour: 8,
-          shiftEndHour: 21,
-          shiftDays: 'Mon-Sat',
+          maxActiveLeads: 15,
+          shiftStartHour: 0,
+          shiftEndHour: 24,
+          shiftDays: 'All Days',
           isAvailable: true,
-          skills: ['Data Analytics', 'Software & Tech'],
+          skills: ['Data Analytics', 'Software & Tech', 'Digital Marketing'],
         },
         {
           userId: 'usr-5',
           userName: 'Neha Kulkarni',
           weight: 2,
-          maxActiveLeads: 12,
+          maxActiveLeads: 15,
           shiftStartHour: 0,
           shiftEndHour: 24,
           shiftDays: 'All Days',
           isAvailable: true,
-          skills: ['Data Analytics', 'Digital Marketing'],
-        },
-        {
-          userId: 'usr-6',
-          userName: 'Rohan Deshmukh',
-          weight: 1,
-          maxActiveLeads: 10,
-          shiftStartHour: 10,
-          shiftEndHour: 22,
-          shiftDays: 'Mon-Sat',
-          isAvailable: true,
-          skills: ['Software & Tech', 'Leadership'],
+          skills: ['Data Analytics', 'Digital Marketing', 'Software & Tech'],
         },
       ],
       overflowStrategy: 'ReassignNextCounsellor',
@@ -145,115 +134,48 @@ export function createDefaultAllocationQueues(): AllocationQueue[] {
     },
     {
       id: 'queue-2',
-      name: 'Finance & Leadership Queue',
-      developerName: 'SV_Finance_Leadership_Queue',
+      name: 'Queue 2 — Finance, Leadership, HR & Referral',
+      developerName: 'SV_Finance_Leadership_Queue_2',
       description:
-        'Routes LinkedIn Lead Gen and Executive Finance/Leadership inquiries using Weighted Capacity allocation.',
+        'Assigns Finance, Leadership, HR, WhatsApp, Website & Referral leads to the first available counsellor (Rohan Deshmukh -> Kavya Nair) with a 15-minute grace window.',
       isActive: true,
       priority: 2,
-      assignmentMode: 'WeightedCapacity',
-      enforceShiftLimits: true,
+      assignmentMode: 'FirstAvailable',
+      enforceShiftLimits: false,
       claimTimeoutMinutes: 15,
       roundRobinCursor: 0,
       criteria: {
-        campaignIds: ['cmp-4', 'cmp-5'],
-        trainingTypes: ['Finance & Accounts', 'Leadership'],
-        channelSources: ['LinkedIn'],
-        courseKeywords: ['Financial', 'Finance', 'Leadership', 'GST', 'Fintech', 'Product'],
+        campaignIds: ['cmp-3', 'cmp-4', 'cmp-5', 'cmp-6'],
+        trainingTypes: ['Finance & Accounts', 'Leadership', 'HR Management'],
+        channelSources: ['LinkedIn', 'Referral', 'WhatsApp', 'Website', 'Walk-in', 'Phone'],
+        courseKeywords: ['Financial', 'Finance', 'Leadership', 'GST', 'Fintech', 'Product', 'HR', 'Talent'],
+        matchAll: true,
       },
       members: [
         {
           userId: 'usr-6',
           userName: 'Rohan Deshmukh',
           weight: 3,
-          maxActiveLeads: 10,
-          shiftStartHour: 8,
-          shiftEndHour: 22,
-          shiftDays: 'Mon-Sat',
+          maxActiveLeads: 15,
+          shiftStartHour: 0,
+          shiftEndHour: 24,
+          shiftDays: 'All Days',
           isAvailable: true,
           skills: ['Finance & Accounts', 'Leadership'],
         },
         {
-          userId: 'usr-3',
-          userName: 'Amitabh Verma',
+          userId: 'usr-13',
+          userName: 'Kavya Nair',
           weight: 2,
-          maxActiveLeads: 12,
-          shiftStartHour: 8,
-          shiftEndHour: 21,
-          shiftDays: 'Mon-Sat',
-          isAvailable: true,
-          skills: ['Finance & Accounts'],
-        },
-        {
-          userId: 'usr-5',
-          userName: 'Neha Kulkarni',
-          weight: 1,
-          maxActiveLeads: 12,
+          maxActiveLeads: 15,
           shiftStartHour: 0,
           shiftEndHour: 24,
           shiftDays: 'All Days',
           isAvailable: true,
-          skills: ['Leadership'],
+          skills: ['HR Management', 'Finance & Accounts', 'Referral'],
         },
       ],
       overflowStrategy: 'ReassignNextCounsellor',
-      fallbackAdminId: 'usr-2',
-    },
-    {
-      id: 'queue-3',
-      name: 'HR, Marketing & Referral Pool',
-      developerName: 'SV_HR_Marketing_Referral_Queue',
-      description:
-        'Handles HR Management, Digital Marketing, WhatsApp, Website & Referral leads with Queue-Claiming pool & Round-Robin fallback.',
-      isActive: true,
-      priority: 3,
-      assignmentMode: 'QueueClaiming',
-      enforceShiftLimits: true,
-      claimTimeoutMinutes: 15,
-      roundRobinCursor: 0,
-      criteria: {
-        campaignIds: ['cmp-3', 'cmp-6'],
-        trainingTypes: ['HR Management', 'Digital Marketing'],
-        channelSources: ['Referral', 'WhatsApp', 'Website', 'Walk-in'],
-        courseKeywords: ['HR', 'Marketing', 'Talent'],
-        matchAll: true,
-      },
-      members: [
-        {
-          userId: 'usr-5',
-          userName: 'Neha Kulkarni',
-          weight: 2,
-          maxActiveLeads: 12,
-          shiftStartHour: 0,
-          shiftEndHour: 24,
-          shiftDays: 'All Days',
-          isAvailable: true,
-          skills: ['HR Management', 'Digital Marketing'],
-        },
-        {
-          userId: 'usr-3',
-          userName: 'Amitabh Verma',
-          weight: 2,
-          maxActiveLeads: 12,
-          shiftStartHour: 8,
-          shiftEndHour: 21,
-          shiftDays: 'Mon-Sat',
-          isAvailable: true,
-          skills: ['HR Management', 'Digital Marketing'],
-        },
-        {
-          userId: 'usr-6',
-          userName: 'Rohan Deshmukh',
-          weight: 1,
-          maxActiveLeads: 10,
-          shiftStartHour: 10,
-          shiftEndHour: 22,
-          shiftDays: 'Mon-Sat',
-          isAvailable: true,
-          skills: ['Digital Marketing'],
-        },
-      ],
-      overflowStrategy: 'EscalateToAdmin',
       fallbackAdminId: 'usr-2',
     },
   ];
@@ -263,7 +185,7 @@ export function createDefaultSLAPolicy(): SLAPolicyConfig {
   return {
     id: 'sla-policy-default',
     firstResponseSlaMinutes: 15,
-    warmResponseSlaMinutes: 240,
+    warmResponseSlaMinutes: 15,
     counsellingSlaHours: 48,
     demoFollowUpHours: 24,
     schedulerEnabled: true,
@@ -291,12 +213,7 @@ export function queueMatchesLead(
   const channel = String(lead.Channel_Source__c || lead.source || '').trim();
   const courseName = String(lead.CourseName__c || lead.courseName || '').trim();
 
-  // Prioritize Training Type & Campaign match so a specific topic routes accurately before broad social channel match
-  if (c.trainingTypes && c.trainingTypes.length > 0 && trainingType) {
-    if (c.trainingTypes.some(t => t.toLowerCase() === trainingType.toLowerCase())) {
-      return true;
-    }
-  }
+  // Prioritize Campaign & Course Keywords, then Training Type & Channel Source
   if (c.campaignIds && c.campaignIds.length > 0 && campaignId) {
     if (c.campaignIds.includes(campaignId)) {
       return true;
@@ -304,6 +221,11 @@ export function queueMatchesLead(
   }
   if (c.courseKeywords && c.courseKeywords.length > 0 && courseName) {
     if (c.courseKeywords.some(kw => courseName.toLowerCase().includes(kw.toLowerCase()))) {
+      return true;
+    }
+  }
+  if (c.trainingTypes && c.trainingTypes.length > 0 && trainingType) {
+    if (c.trainingTypes.some(t => t.toLowerCase() === trainingType.toLowerCase())) {
       return true;
     }
   }
@@ -466,7 +388,28 @@ export function allocateLeadFromQueue(
   let chosen = eligible[0];
   let nextCursor = queue.roundRobinCursor;
 
-  if (queue.assignmentMode === 'LeastLoad' || (queue.assignmentMode === 'QueueClaiming' && options.forceAutoAssign)) {
+  if (
+    queue.assignmentMode === 'FirstAvailable' ||
+    (queue.assignmentMode === 'QueueClaiming' && options.forceAutoAssign)
+  ) {
+    // Pick the first available counsellor in queue order (or next after previously assigned counsellor on grace timeout)
+    if (exclude.length > 0 && queue.members.length > 1) {
+      const lastExcludedId = exclude[exclude.length - 1];
+      const prevIdx = queue.members.findIndex(m => m.userId === lastExcludedId);
+      if (prevIdx !== -1) {
+        for (let offset = 1; offset <= queue.members.length; offset++) {
+          const candId = queue.members[(prevIdx + offset) % queue.members.length].userId;
+          const match = eligible.find(e => e.user.id === candId);
+          if (match) {
+            chosen = match;
+            break;
+          }
+        }
+      }
+    } else {
+      chosen = eligible[0];
+    }
+  } else if (queue.assignmentMode === 'LeastLoad') {
     chosen = [...eligible].sort((a, b) => {
       if (a.openLoad !== b.openLoad) return a.openLoad - b.openLoad;
       return b.member.weight - a.member.weight;
@@ -493,9 +436,9 @@ export function allocateLeadFromQueue(
     ownerId: chosen.user.id,
     ownerName: chosen.user.Name || chosen.user.name,
     nextCursor,
-    modeUsed: options.forceAutoAssign ? 'LeastLoad' : queue.assignmentMode,
+    modeUsed: options.forceAutoAssign ? queue.assignmentMode : queue.assignmentMode,
     reason: `Assigned to ${chosen.user.Name || chosen.user.name} via ${
-      options.forceAutoAssign ? 'Claim-Timeout Auto-Balance' : queue.assignmentMode
+      options.forceAutoAssign ? '15m Grace Auto-Reassignment' : queue.assignmentMode
     } (Load: ${chosen.openLoad}/${chosen.member.maxActiveLeads}).`,
   };
 }

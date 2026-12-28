@@ -49,6 +49,18 @@ export const AllocationQueuesSLAPage: React.FC = () => {
   const [addMemberUserId, setAddMemberUserId] = useState<string>('');
 
   // Simulator state
+  const activeNewEnquiryLeads = leads.filter(
+    l => !l.IsConverted && l.Status === 'New Enquiry' && l.Queue_Status__c !== 'Escalated (SLA)'
+  );
+  const [selectedGraceLeadId, setSelectedGraceLeadId] = useState<string>(
+    activeNewEnquiryLeads[0]?.id || ''
+  );
+  const [lastGraceResult, setLastGraceResult] = useState<{
+    leadName: string;
+    queueName: string;
+    previousOwnerName: string;
+    newOwnerName: string;
+  } | null>(null);
   const [simCampaignId, setSimCampaignId] = useState<string>(campaigns[0]?.id || 'cmp-1');
   const [simCourseId, setSimCourseId] = useState<string>(courses[0]?.id || 'crs-1');
   const [simChannel, setSimChannel] = useState<string>('Facebook');
@@ -68,7 +80,13 @@ export const AllocationQueuesSLAPage: React.FC = () => {
 
   useEffect(() => {
     setPolicyDraft({ ...repository.getSLAPolicy() });
-  }, [dataTick]);
+    const latestNew = repository
+      .getLeads()
+      .filter(l => !l.IsConverted && l.Status === 'New Enquiry' && l.Queue_Status__c !== 'Escalated (SLA)');
+    if (latestNew.length > 0 && !latestNew.some(l => l.id === selectedGraceLeadId)) {
+      setSelectedGraceLeadId(latestNew[0].id);
+    }
+  }, [dataTick, selectedGraceLeadId]);
 
   const activeQueue = queues.find(q => q.id === selectedQueueId) || queues[0];
   const counsellors = users.filter(
@@ -159,7 +177,7 @@ export const AllocationQueuesSLAPage: React.FC = () => {
     e.preventDefault();
     const sanitized: Partial<SLAPolicyConfig> = {
       firstResponseSlaMinutes: Math.max(1, Number(policyDraft.firstResponseSlaMinutes) || 15),
-      warmResponseSlaMinutes: Math.max(5, Number(policyDraft.warmResponseSlaMinutes) || 240),
+      warmResponseSlaMinutes: Math.max(5, Number(policyDraft.warmResponseSlaMinutes) || 15),
       counsellingSlaHours: Math.max(1, Number(policyDraft.counsellingSlaHours) || 48),
       demoFollowUpHours: Math.max(1, Number(policyDraft.demoFollowUpHours) || 24),
       maxReassignmentsPerLead: Math.max(1, Math.min(5, Number(policyDraft.maxReassignmentsPerLead) || 2)),
@@ -222,7 +240,7 @@ export const AllocationQueuesSLAPage: React.FC = () => {
             </h1>
           </div>
           <p className="text-slate-600">
-            Configure 3 specialized Lead Queues with multi-counsellor capacity/shift limits, load balancing, queue claiming, and automated SLA escalation rules.
+            Distribute counsellors across 2 specialized Lead Queues, assign incoming leads to the First Available Counsellor, and enforce a 15-minute grace period before reassigning to the next available counsellor.
           </p>
         </div>
 
@@ -231,7 +249,7 @@ export const AllocationQueuesSLAPage: React.FC = () => {
             type="button"
             onClick={() => {
               repository.resetAllocationQueues(currentUser);
-              showToast('Queues Restored', 'Restored 3 default Counsellor Allocation Queues.', 'info');
+              showToast('Queues Restored', 'Restored 2 default Counsellor Allocation Queues (FirstAvailable · 15m Grace).', 'info');
               refreshData();
             }}
             className="px-3 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded flex items-center gap-1.5"
@@ -285,9 +303,9 @@ export const AllocationQueuesSLAPage: React.FC = () => {
         </div>
       </div>
 
-      {/* SECTION 1: 3 DYNAMIC ALLOCATION QUEUES */}
+      {/* SECTION 1: 2 DISTRIBUTED COUNSELLOR ALLOCATION QUEUES */}
       <div className="space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {queues.map(q => {
             const isSelected = q.id === activeQueue?.id;
             const evalMembers = evaluateQueueMemberEligibility(q, leads, users);
@@ -383,6 +401,7 @@ export const AllocationQueuesSLAPage: React.FC = () => {
                   }
                   className="w-full p-2 bg-white border border-slate-300 rounded"
                 >
+                  <option value="FirstAvailable">First Available Counsellor (15m Grace)</option>
                   <option value="LeastLoad">Least Load Balancing</option>
                   <option value="WeightedCapacity">Weighted Capacity</option>
                   <option value="RoundRobin">Round-Robin Rotation</option>
@@ -885,11 +904,11 @@ export const AllocationQueuesSLAPage: React.FC = () => {
         </div>
       </form>
 
-      {/* SECTION 3: LIVE 3-QUEUE ROUTING SIMULATOR */}
-      <div className="bg-white border border-[#D8DDE6] rounded-lg p-4 shadow-xs space-y-3">
+      {/* SECTION 3: LIVE 2-QUEUE ROUTING & 15-MINUTE GRACE SIMULATOR */}
+      <div className="bg-white border border-[#D8DDE6] rounded-lg p-4 shadow-xs space-y-4">
         <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
           <Clock className="w-4 h-4 text-[#1E5BC6]" />
-          <span>Live 3-Queue Allocation Simulator</span>
+          <span>Live 2-Queue Allocation &amp; 15-Minute Grace Window Simulator</span>
         </div>
 
         <form onSubmit={handleRunSimulator} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
@@ -940,9 +959,9 @@ export const AllocationQueuesSLAPage: React.FC = () => {
               onChange={e => setSimRating(e.target.value as LeadRating)}
               className="w-full p-2 bg-white border border-slate-300 rounded"
             >
-              <option value="Hot">Hot ({slaPolicy.firstResponseSlaMinutes}m SLA)</option>
-              <option value="Warm">Warm ({slaPolicy.warmResponseSlaMinutes}m SLA)</option>
-              <option value="Cold">Cold ({slaPolicy.warmResponseSlaMinutes}m SLA)</option>
+              <option value="Hot">Hot ({slaPolicy.firstResponseSlaMinutes}m Grace)</option>
+              <option value="Warm">Warm ({slaPolicy.warmResponseSlaMinutes}m Grace)</option>
+              <option value="Cold">Cold ({slaPolicy.warmResponseSlaMinutes}m Grace)</option>
             </select>
           </div>
           <button
@@ -960,7 +979,7 @@ export const AllocationQueuesSLAPage: React.FC = () => {
               <strong className="text-[#1E5BC6]">{simResult.queueName || simResult.matchedRuleName}</strong>
             </div>
             <div>
-              <span className="text-slate-500">Destination:</span>{' '}
+              <span className="text-slate-500">First Available Counsellor:</span>{' '}
               <strong className="text-slate-900">{simResult.ownerName}</strong>
             </div>
             <div>
@@ -969,6 +988,86 @@ export const AllocationQueuesSLAPage: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* 15-MINUTE GRACE WINDOW REASSIGNMENT TESTER */}
+        <div className="pt-3 border-t border-slate-200 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-slate-900">
+                15-Minute Grace Window Reassignment Tester
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Verify automatic fallback when an assigned counsellor does not engage within the 15-minute grace window.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <select
+              aria-label="Select New Enquiry Lead for 15-minute grace simulation"
+              value={selectedGraceLeadId}
+              onChange={e => setSelectedGraceLeadId(e.target.value)}
+              className="flex-1 p-2 bg-white border border-slate-300 rounded text-xs"
+            >
+              {activeNewEnquiryLeads.length === 0 ? (
+                <option value="">No New Enquiry leads available</option>
+              ) : (
+                activeNewEnquiryLeads.map(l => (
+                  <option key={l.id} value={l.id}>
+                    {l.Name} — Current: {l.OwnerName} ({l.Allocation_Queue_Name__c || 'Queue'})
+                  </option>
+                ))
+              )}
+            </select>
+
+            <button
+              type="button"
+              data-testid="simulate-15m-grace-btn"
+              disabled={activeNewEnquiryLeads.length === 0}
+              onClick={() => {
+                const res = repository.simulateLeadGracePeriodElapsed(
+                  selectedGraceLeadId || undefined,
+                  16,
+                  currentUser
+                );
+                if (!res.simulated) {
+                  showToast('No Eligible Lead', 'Create or pick an active New Enquiry lead first.', 'warning');
+                  return;
+                }
+                setLastGraceResult({
+                  leadName: res.leadName || 'Lead',
+                  queueName: res.queueName || 'Queue',
+                  previousOwnerName: res.previousOwnerName || 'Previous Counsellor',
+                  newOwnerName: res.newOwnerName || 'Next Counsellor',
+                });
+                showToast(
+                  '15m Grace Elapsed — Auto-Reassigned',
+                  `${res.leadName}: ${res.previousOwnerName} → ${res.newOwnerName} (${res.queueName}).`,
+                  'success'
+                );
+                refreshData();
+              }}
+              className="px-4 py-2 bg-[#00A38C] hover:bg-[#008b77] disabled:opacity-50 text-white font-bold rounded shadow-xs flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>Simulate +15m Grace Elapsed &amp; Reassign</span>
+            </button>
+          </div>
+
+          {lastGraceResult && (
+            <div
+              data-testid="grace-reassignment-banner"
+              className="p-3 bg-emerald-50 border border-emerald-200 rounded text-emerald-900 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>
+                <strong>15m Grace Expired:</strong> <strong>{lastGraceResult.leadName}</strong> in{' '}
+                <strong>{lastGraceResult.queueName}</strong> automatically reassigned from{' '}
+                <strong className="line-through text-rose-700">{lastGraceResult.previousOwnerName}</strong> →{' '}
+                <strong className="text-emerald-800">{lastGraceResult.newOwnerName}</strong>.
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* SECTION 4: LIVE SLA WATCHLIST & ESCALATION EVENT LOG */}

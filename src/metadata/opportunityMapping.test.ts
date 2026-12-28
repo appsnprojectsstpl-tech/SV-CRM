@@ -10,12 +10,10 @@ import {
 } from './opportunityMapping';
 import { OBJECT_SCHEMAS } from './objectSchemas';
 
-test('Opportunity has 6 clear training-institute admissions stages in exact order', () => {
+test('Opportunity has 4 streamlined training-institute admissions stages in exact order', () => {
   assert.deepEqual(SALESFORCE_OPPORTUNITY_STAGES, [
     'Joined Demo',
-    'Fee Quote Shared',
-    'Fee Negotiation / EMI Review',
-    'On Hold / Next Batch',
+    'Fee Quote & EMI',
     'Closed Won',
     'Closed Lost',
   ]);
@@ -23,26 +21,14 @@ test('Opportunity has 6 clear training-institute admissions stages in exact orde
 
 test('Stage metadata maps probabilities, forecast categories, and closed/won flags accurately', () => {
   assert.deepEqual(STAGE_METADATA_MAP['Joined Demo'], {
-    probability: 20,
-    forecastCategory: 'Pipeline',
-    isClosed: false,
-    isWon: false,
-  });
-  assert.deepEqual(STAGE_METADATA_MAP['Fee Quote Shared'], {
-    probability: 50,
-    forecastCategory: 'Best Case',
-    isClosed: false,
-    isWon: false,
-  });
-  assert.deepEqual(STAGE_METADATA_MAP['Fee Negotiation / EMI Review'], {
-    probability: 80,
-    forecastCategory: 'Commit',
-    isClosed: false,
-    isWon: false,
-  });
-  assert.deepEqual(STAGE_METADATA_MAP['On Hold / Next Batch'], {
     probability: 25,
     forecastCategory: 'Pipeline',
+    isClosed: false,
+    isWon: false,
+  });
+  assert.deepEqual(STAGE_METADATA_MAP['Fee Quote & EMI'], {
+    probability: 60,
+    forecastCategory: 'Commit',
     isClosed: false,
     isWon: false,
   });
@@ -83,36 +69,39 @@ test('Opportunity schema deactivates Type, syncs LeadSource with Lead, and inclu
 
 test('computeSalesforceOpportunityFields calculates ExpectedRevenue and updates stage-derived fields on stage change', () => {
   const result = computeSalesforceOpportunityFields(
-    { StageName: 'Fee Negotiation / EMI Review', Amount: 1200000, Probability: 50, ForecastCategoryName: 'Best Case' },
+    { StageName: 'Fee Quote & EMI', Amount: 1200000, Probability: 25, ForecastCategoryName: 'Pipeline' },
     true
   );
 
-  assert.equal(result.StageName, 'Fee Negotiation / EMI Review');
-  assert.equal(result.Probability, 80);
+  assert.equal(result.StageName, 'Fee Quote & EMI');
+  assert.equal(result.Probability, 60);
   assert.equal(result.ForecastCategoryName, 'Commit');
-  assert.equal(result.ExpectedRevenue, 960000);
+  assert.equal(result.ExpectedRevenue, 720000);
   assert.equal(result.IsClosed, false);
   assert.equal(result.IsWon, false);
 });
 
 test('computeSalesforceOpportunityFields preserves manual probability override when stage did not change', () => {
   const result = computeSalesforceOpportunityFields(
-    { StageName: 'Fee Quote Shared', Amount: 200000, Probability: 65, ForecastCategoryName: 'Best Case' },
+    { StageName: 'Fee Quote & EMI', Amount: 200000, Probability: 75, ForecastCategoryName: 'Commit' },
     false
   );
 
-  assert.equal(result.Probability, 65);
-  assert.equal(result.ExpectedRevenue, 130000);
+  assert.equal(result.Probability, 75);
+  assert.equal(result.ExpectedRevenue, 150000);
 });
 
-test('Legacy B2B Opportunity stages and lead sources normalize cleanly to approved institute values', () => {
+test('Legacy B2B and 6-stage Opportunity stages normalize cleanly to the 4 approved SVP stages', () => {
   assert.equal(normalizeLegacyStageToSalesforce('Prospecting'), 'Joined Demo');
   assert.equal(normalizeLegacyStageToSalesforce('Qualification'), 'Joined Demo');
   assert.equal(normalizeLegacyStageToSalesforce('Needs Analysis'), 'Joined Demo');
   assert.equal(normalizeLegacyStageToSalesforce('Value Proposition'), 'Joined Demo');
-  assert.equal(normalizeLegacyStageToSalesforce('Proposal/Price Quote'), 'Fee Quote Shared');
-  assert.equal(normalizeLegacyStageToSalesforce('Negotiation/Review'), 'Fee Negotiation / EMI Review');
-  assert.equal(normalizeLegacyStageToSalesforce('On Hold'), 'On Hold / Next Batch');
+  assert.equal(normalizeLegacyStageToSalesforce('Proposal/Price Quote'), 'Fee Quote & EMI');
+  assert.equal(normalizeLegacyStageToSalesforce('Negotiation/Review'), 'Fee Quote & EMI');
+  assert.equal(normalizeLegacyStageToSalesforce('Fee Quote Shared'), 'Fee Quote & EMI');
+  assert.equal(normalizeLegacyStageToSalesforce('Fee Negotiation / EMI Review'), 'Fee Quote & EMI');
+  assert.equal(normalizeLegacyStageToSalesforce('On Hold / Next Batch'), 'Fee Quote & EMI');
+  assert.equal(normalizeLegacyStageToSalesforce('On Hold'), 'Fee Quote & EMI');
   assert.equal(normalizeLegacyStageToSalesforce('Enrolled'), 'Closed Won');
   assert.equal(normalizeLegacyStageToSalesforce('Lost'), 'Closed Lost');
 

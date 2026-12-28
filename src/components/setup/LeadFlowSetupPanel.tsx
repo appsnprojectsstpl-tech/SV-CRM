@@ -268,7 +268,7 @@ export const LeadFlowSetupPanel: React.FC = () => {
         </div>
 
         <div className="p-2.5 rounded bg-blue-50 border border-blue-200 text-[11px] text-slate-700">
-          <strong className="text-[#1E5BC6]">Current Mode:</strong> Dynamic 3-Queue Counsellor Allocation Engine (Least-Load, Weighted Capacity, Round-Robin, Queue-Claiming Pool &amp; Background SLA Scheduler). Manage member shifts, capacities &amp; SLA thresholds in the <strong>Queues &amp; SLA</strong> tab.
+          <strong className="text-[#1E5BC6]">Current Mode:</strong> Dynamic 2-Queue Counsellor Allocation Engine (First Available Counsellor with a 15-minute grace window before auto-reassigning to the next available counsellor). Manage members &amp; SLA thresholds in the <strong>Queues &amp; SLA</strong> tab.
         </div>
 
         <div className="border border-slate-200 rounded-lg overflow-x-auto">

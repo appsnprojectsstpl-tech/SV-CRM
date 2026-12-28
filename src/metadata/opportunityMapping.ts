@@ -14,9 +14,7 @@ import { normalizeLeadSource } from './salesforceMappings';
 
 export const SALESFORCE_OPPORTUNITY_STAGES: OpportunityStage[] = [
   'Joined Demo',
-  'Fee Quote Shared',
-  'Fee Negotiation / EMI Review',
-  'On Hold / Next Batch',
+  'Fee Quote & EMI',
   'Closed Won',
   'Closed Lost',
 ];
@@ -36,10 +34,8 @@ export const STAGE_METADATA_MAP: Record<
   OpportunityStage,
   { probability: number; forecastCategory: ForecastCategoryName; isClosed: boolean; isWon: boolean }
 > = {
-  'Joined Demo': { probability: 20, forecastCategory: 'Pipeline', isClosed: false, isWon: false },
-  'Fee Quote Shared': { probability: 50, forecastCategory: 'Best Case', isClosed: false, isWon: false },
-  'Fee Negotiation / EMI Review': { probability: 80, forecastCategory: 'Commit', isClosed: false, isWon: false },
-  'On Hold / Next Batch': { probability: 25, forecastCategory: 'Pipeline', isClosed: false, isWon: false },
+  'Joined Demo': { probability: 25, forecastCategory: 'Pipeline', isClosed: false, isWon: false },
+  'Fee Quote & EMI': { probability: 60, forecastCategory: 'Commit', isClosed: false, isWon: false },
   'Closed Won': { probability: 100, forecastCategory: 'Closed', isClosed: true, isWon: true },
   'Closed Lost': { probability: 0, forecastCategory: 'Omitted', isClosed: true, isWon: false },
 };
@@ -90,12 +86,13 @@ export function normalizeLegacyStageToSalesforce(stage?: string): OpportunitySta
     case 'Id. Decision Makers':
     case 'Perception Analysis':
     case 'Proposal/Price Quote':
-      return 'Fee Quote Shared';
     case 'Negotiation/Review':
     case 'Negotiation':
-      return 'Fee Negotiation / EMI Review';
+    case 'Fee Quote Shared':
+    case 'Fee Negotiation / EMI Review':
+    case 'On Hold / Next Batch':
     case 'On Hold':
-      return 'On Hold / Next Batch';
+      return 'Fee Quote & EMI';
     case 'Enrolled':
       return 'Closed Won';
     case 'Lost':

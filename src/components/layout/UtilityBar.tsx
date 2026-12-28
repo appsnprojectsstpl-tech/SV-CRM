@@ -4,15 +4,21 @@
  */
 
 import React, { useState } from 'react';
-import { Clock, Edit3, PhoneCall, ChevronUp, ChevronDown, X, Save, Check } from 'lucide-react';
+import { Clock, Edit3, PhoneCall, ChevronUp, ChevronDown, X, Save, Check, Bot } from 'lucide-react';
 import { useCRM } from '../../context/CRMContext';
 import { repository } from '../../data/dataLayer';
 
 interface UtilityBarProps {
   onNavigate: (tab: string, recordId?: string) => void;
+  isAssistantOpen?: boolean;
+  onToggleAssistant?: () => void;
 }
 
-export const UtilityBar: React.FC<UtilityBarProps> = ({ onNavigate }) => {
+export const UtilityBar: React.FC<UtilityBarProps> = ({
+  onNavigate,
+  isAssistantOpen = false,
+  onToggleAssistant,
+}) => {
   const { currentUser, capabilities, showToast, refreshData } = useCRM();
 
   const [activePanel, setActivePanel] = useState<'recent' | 'notes' | 'call' | null>(null);
@@ -260,6 +266,24 @@ export const UtilityBar: React.FC<UtilityBarProps> = ({ onNavigate }) => {
               <PhoneCall className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>Log a Call</span>
               {activePanel === 'call' ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronUp className="w-3 h-3 shrink-0" />}
+            </button>
+          )}
+
+          {onToggleAssistant && (
+            <button
+              type="button"
+              onClick={() => {
+                setActivePanel(null);
+                onToggleAssistant();
+              }}
+              data-testid="utility-ai-copilot-btn"
+              className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                isAssistantOpen ? 'bg-[#00A38C] text-white font-bold' : 'hover:bg-white/10 text-slate-200'
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5 text-[#00A38C] shrink-0" />
+              <span>AI Copilot</span>
+              {isAssistantOpen ? <ChevronDown className="w-3 h-3 shrink-0" /> : <ChevronUp className="w-3 h-3 shrink-0" />}
             </button>
           )}
         </div>

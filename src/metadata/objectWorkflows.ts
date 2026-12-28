@@ -37,60 +37,34 @@ export const OPPORTUNITY_STAGE_SPECS: ObjectStageSpec[] = [
   {
     stageValue: 'Joined Demo',
     stepOrder: 1,
-    label: 'Joined Demo (20%)',
-    slaTarget: '24 hrs post-demo follow-up',
+    label: 'Joined Demo (25%)',
+    slaTarget: '24 hrs post-demo alignment',
     guidance:
-      'Candidate attended the live faculty demo session and converted from Lead. Confirm preferred batch timing, course track, and share program syllabus.',
+      'Candidate attended the live faculty demo session (or corporate L&D scoping call). Confirm preferred course track, weekday/weekend batch timing, and study mode (Online / Classroom / Hybrid).',
     keyFields: ['AccountName', 'PrimaryContactName__c', 'CourseName__c', 'LeadSource'],
     automatedActions: [
-      'Set Probability = 20% and Forecast Category = Pipeline',
-      'Stamp NextStep = "Share Official Admission Offer & Fee Quote"',
+      'Set Probability = 25% and Forecast Category = Pipeline',
+      'Stamp NextStep = "Share Fee Quote, Scholarship & EMI Options"',
     ],
   },
   {
-    stageValue: 'Fee Quote Shared',
+    stageValue: 'Fee Quote & EMI',
     stepOrder: 2,
-    label: 'Fee Quote Shared (50%)',
-    slaTarget: '48 hrs quote follow-up',
+    label: 'Fee Quote & EMI (60%)',
+    slaTarget: '48 hrs quote & registration closure',
     guidance:
-      'Official course fee breakdown, scholarship options, and EMI / instalment plans have been dispatched via Email and WhatsApp. Follow up with candidate or sponsor.',
+      'Official course fee breakdown, approved scholarship/discount, and EMI or instalment plans are shared with candidate or sponsor. Resolve objections, reserve seat, and collect registration fee.',
     keyFields: ['Amount', 'ExpectedRevenue', 'CloseDate', 'NextStep'],
     automatedActions: [
-      'Elevate Probability = 50% and Forecast Category = Best Case',
-      'Auto-create Task: "Follow up on Admission Offer & Fee Quote" (+2 days)',
-    ],
-  },
-  {
-    stageValue: 'Fee Negotiation / EMI Review',
-    stepOrder: 3,
-    label: 'Fee Negotiation / EMI Review (80%)',
-    slaTarget: '48 hrs closing window',
-    guidance:
-      'Finalize approved discount or EMI sanction, align with parent/corporate sponsor, confirm seat reservation, and collect registration fee payment link confirmation.',
-    keyFields: ['Amount', 'CloseDate', 'Probability', 'NextStep'],
-    automatedActions: [
-      'Elevate Probability = 80% and Forecast Category = Commit',
-      'Auto-create High-Priority Task: "Collect Registration Fee & Seat Confirmation" (+1 day)',
-    ],
-  },
-  {
-    stageValue: 'On Hold / Next Batch',
-    stepOrder: 4,
-    label: 'On Hold / Next Batch (25%)',
-    slaTarget: 'Paused / Next Batch Follow-Up',
-    guidance:
-      'Student needs additional time (salary credit, semester exams, or relocation) before joining the batch. Keep Opportunity open for next batch intake follow-up.',
-    keyFields: ['CloseDate', 'NextStep', 'Description', 'OwnerName'],
-    automatedActions: [
-      'Set Probability = 25%, Forecast Category = Pipeline, IsClosed = false',
-      'Stamp NextStep = "Follow up for next batch intake & clear enrollment blocker"',
+      'Elevate Probability = 60% and Forecast Category = Commit',
+      'Auto-create High-Priority Task: "Collect Registration Fee & Finalize Batch Seat" (+1 day)',
     ],
   },
   {
     stageValue: 'Closed Won',
-    stepOrder: 5,
+    stepOrder: 3,
     label: 'Closed Won (100% — Enrolled)',
-    slaTarget: 'Batch Fee Paid & Enrolled',
+    slaTarget: 'Fee Paid & Batch Enrolled',
     guidance:
       'Student paid fee & joined batch! Admin/Super Admin verifies fee receipt, triggers LMS & batch onboarding task, updates Campaign ROI, and approves Referrer reward.',
     keyFields: ['Amount', 'CloseDate', 'CampaignName', 'ReferrerName__c'],
@@ -104,11 +78,11 @@ export const OPPORTUNITY_STAGE_SPECS: ObjectStageSpec[] = [
   },
   {
     stageValue: 'Closed Lost',
-    stepOrder: 6,
+    stepOrder: 4,
     label: 'Closed Lost (0% — Dropped)',
-    slaTarget: 'Dropped / Not Joined',
+    slaTarget: 'Dropped / Deferred',
     guidance:
-      'Student did not join the batch. Record mandatory Loss Reason (High Fee, Joined Competitor, Deferred to Next Batch, Unresponsive / No Show, etc.) for pipeline diagnostics.',
+      'Candidate did not enroll in the cohort. Record mandatory Loss Reason (High Fee, Joined Competitor, Deferred to Next Batch, Unresponsive / No Show, etc.) for pipeline diagnostics.',
     keyFields: ['Loss_Reason__c', 'CloseDate', 'Description'],
     automatedActions: [
       'Set Probability = 0%, Forecast Category = Omitted, IsClosed = true, IsWon = false',
@@ -451,7 +425,7 @@ export const OBJECT_WORKFLOW_BLUEPRINTS: Record<string, ObjectWorkflowBlueprint>
     summary:
       '5-stage Salesforce Lead qualification & demo conversion funnel from Campaign / Social Media intake through Dynamic Queue & 15m SLA routing, Counsellor WhatsApp outreach, Basic Verification, discussion notes, and Demo Confirmed conversion into Account + Contact + Opportunity.',
     assignmentStrategy:
-      'Live 3-Queue Dynamic Allocation Engine (Analytics & Tech Social Queue [LeastLoad], Finance & Leadership Queue [WeightedCapacity], HR/Marketing & Referral Pool [QueueClaiming]) with IST shift & capacity checks, 15m first-touch / 48h stale SLA escalation, and Queue Claim Pool.',
+      'Live 2-Queue Counsellor Allocation Engine (Queue 1: Analytics/Tech/Marketing, Queue 2: Finance/Leadership/HR/Referral) assigning incoming leads to the First Available Counsellor with a 15-minute grace window before auto-reassigning to the next available counsellor.',
     entryTrigger: 'Campaign-tagged Meta/LinkedIn/Google Ads Lead Automation Hub, Quick Create (+ New Lead), CSV Import Wizard, or Web-to-Lead Form.',
     exitOutcome:
       'After student confirms and joins Demo (Demo Confirmed), Converted (Counsellor/Admin/Super Admin only; blocked for Sales Executive) creates Account, Contact, and Opportunity with automatic Counsellor → Admin handoff to Priya Sundaram; Not Converted captures mandatory Unqualified Reason.',
@@ -474,12 +448,12 @@ export const OBJECT_WORKFLOW_BLUEPRINTS: Record<string, ObjectWorkflowBlueprint>
     objectPluralLabel: 'Opportunities',
     stageField: 'StageName',
     summary:
-      '6-stage Admissions & Batch Enrolment Pipeline (Joined Demo -> Fee Quote Shared -> Fee Negotiation / EMI Review -> On Hold / Next Batch -> Closed Won / Closed Lost) managed by Admin and Super Admin.',
+      '4-stage Admissions & Batch Enrolment Pipeline (Joined Demo -> Fee Quote & EMI -> Closed Won / Closed Lost) managed by Admin and Super Admin.',
     assignmentStrategy:
       'Routed automatically upon Counsellor Lead Conversion to Admin (Priya Sundaram / Deepak Menon) or Super Admin (Rajesh Sharma / Vikram Malhotra) for batch onboarding and closing. Counsellors retain strict Read-Only visibility; Sales Executives have zero access.',
     entryTrigger: 'Created automatically when Counsellor/Admin converts a Demo-joined Lead, or directly by Admin/Super Admin via + New Opportunity.',
     exitOutcome:
-      'Closed Won (100% — Enrolled) triggers Student Onboarding Task, promotes Account to Customer - Direct, updates live Campaign Attribution ROI & approves Referrer reward; On Hold / Next Batch keeps deal open; Closed Lost captures mandatory Loss Reason.',
+      'Closed Won (100% — Enrolled) triggers Student Onboarding Task, promotes Account to Customer - Direct, updates live Campaign Attribution ROI & approves Referrer reward; Closed Lost captures mandatory Loss Reason (including Deferred to Next Batch).',
     stages: OPPORTUNITY_STAGE_SPECS,
   },
   Account: {
@@ -594,11 +568,9 @@ export function getNextRecommendedObjectStage(objectType: string, currentStage?:
   }
 
   if (objectType === 'Opportunity') {
-    if (currentStage === 'On Hold / Next Batch') return 'Fee Negotiation / EMI Review';
     const ordered: OpportunityStage[] = [
       'Joined Demo',
-      'Fee Quote Shared',
-      'Fee Negotiation / EMI Review',
+      'Fee Quote & EMI',
       'Closed Won',
     ];
     const idx = ordered.indexOf(currentStage as OpportunityStage);
@@ -637,13 +609,9 @@ export function getNextRecommendedObjectStage(objectType: string, currentStage?:
 export function getOpportunityStageDefaultNextStep(stage: OpportunityStage): string {
   switch (stage) {
     case 'Joined Demo':
-      return 'Share Official Admission Offer & Fee Quote';
-    case 'Fee Quote Shared':
-      return 'Finalize Scholarship / EMI & Seat Reservation';
-    case 'Fee Negotiation / EMI Review':
-      return 'Collect Registration Fee & Complete Batch Enrolment';
-    case 'On Hold / Next Batch':
-      return 'Follow up for next batch intake & clear enrollment blocker';
+      return 'Share Fee Quote, Scholarship & EMI Options';
+    case 'Fee Quote & EMI':
+      return 'Finalize Scholarship / EMI & Collect Registration Fee';
     case 'Closed Won':
       return 'Complete Student LMS Onboarding & Batch Allocation';
     case 'Closed Lost':
@@ -689,7 +657,7 @@ export const PLATFORM_RBAC_MATRIX: PlatformRoleSpec[] = [
     role: 'Admin',
     profile: 'Operations Admin',
     visibleTabs: '14 Operational Tabs (All modules except Setup Gear & Referrals)',
-    keyCapabilities: 'Full CRUD on Leads, Contacts, Accounts, Opportunities (6-stage Kanban & Closed Won/Lost), Campaigns, Tasks, Courses, Reports, Dashboards, WhatsApp Lead Automation Hub, Dynamic Queues & SLA Sweep, User Provisioning (non-Super Admin).',
+    keyCapabilities: 'Full CRUD on Leads, Contacts, Accounts, Opportunities (4-stage Kanban & Closed Won/Lost), Campaigns, Tasks, Courses, Reports, Dashboards, WhatsApp Lead Automation Hub, Dynamic Queues & SLA Sweep, User Provisioning (non-Super Admin).',
     enforcedGuardrails: 'Referrals & Payouts hidden; Setup Console blocked; cannot create, edit, or assign Super Admin role.',
     qaAccounts: 'Set 1: Priya Sundaram (priya.s@svprofessionals.in) · Set 2: Deepak Menon (deepak.menon@svprofessionals.in)',
   },
@@ -713,25 +681,18 @@ export const PLATFORM_RBAC_MATRIX: PlatformRoleSpec[] = [
 
 export const PLATFORM_QUEUE_SPECS: PlatformQueueSpec[] = [
   {
-    name: 'Analytics & Tech Social Queue (Priority 1)',
-    mode: 'LeastLoad Balancing',
-    criteria: 'Campaigns cmp-1/cmp-2 · Data Analytics & Software/Tech · Facebook, Instagram, Google Ads',
-    membersAndShifts: 'Amitabh Verma (08:00–21:00 Mon-Sat, Cap 12), Neha Kulkarni (24x7 All Days, Cap 12), Rohan Deshmukh (10:00–22:00 Mon-Sat, Cap 10)',
-    slaAndOverflow: '15m First-Touch SLA · 48h Stale Escalation · Overflow: Reassign Next Available Counsellor (Fallback Admin: Priya Sundaram)',
+    name: 'Queue 1 — Analytics, Tech & Marketing (Priority 1)',
+    mode: 'First Available Counsellor (15m Grace Window)',
+    criteria: 'Campaigns cmp-1/cmp-2 · Data Analytics, Software & Tech, Digital Marketing · Facebook, Instagram, Google Ads',
+    membersAndShifts: 'Amitabh Verma (Primary, Cap 15) -> Neha Kulkarni (Next Available on 15m Grace Timeout, Cap 15)',
+    slaAndOverflow: '15m Grace Window before auto-reassigning to Next Available Counsellor · 48h Stale Escalation · Fallback Admin: Priya Sundaram',
   },
   {
-    name: 'Finance & Leadership Queue (Priority 2)',
-    mode: 'WeightedCapacity Balancing',
-    criteria: 'Campaigns cmp-4/cmp-5 · Finance & Accounts, Leadership · LinkedIn Lead Gen',
-    membersAndShifts: 'Rohan Deshmukh (Weight 3, Cap 10), Amitabh Verma (Weight 2, Cap 12), Neha Kulkarni (Weight 1, 24x7, Cap 12)',
-    slaAndOverflow: '15m First-Touch SLA · 48h Stale Escalation · Overflow: Reassign Next Available Counsellor (Fallback Admin: Priya Sundaram)',
-  },
-  {
-    name: 'HR, Marketing & Referral Pool (Priority 3)',
-    mode: 'QueueClaiming Pool + Round-Robin Fallback',
-    criteria: 'Campaigns cmp-3/cmp-6 · HR Management, Digital Marketing · Referral, WhatsApp, Website, Walk-in (Catch-all)',
-    membersAndShifts: 'Neha Kulkarni (Cap 12), Amitabh Verma (Cap 12), Rohan Deshmukh (Cap 10)',
-    slaAndOverflow: '15m Claim Timeout · Unclaimed leads visible in Queue Claim Pool banner on Leads list & auto-escalate on SLA Sweep',
+    name: 'Queue 2 — Finance, Leadership, HR & Referral (Priority 2 · Catch-All)',
+    mode: 'First Available Counsellor (15m Grace Window)',
+    criteria: 'Campaigns cmp-3/cmp-4/cmp-5/cmp-6 · Finance & Accounts, Leadership, HR Management · LinkedIn, Referral, WhatsApp, Website',
+    membersAndShifts: 'Rohan Deshmukh (Primary, Cap 15) -> Kavya Nair (Next Available on 15m Grace Timeout, Cap 15)',
+    slaAndOverflow: '15m Grace Window before auto-reassigning to Next Available Counsellor · 48h Stale Escalation · Fallback Admin: Priya Sundaram',
   },
 ];
 
@@ -804,7 +765,7 @@ export function generateWorkflowDocumentationMarkdown(): string {
     '2. **Lead Capture & Auto-Queue (All Roles / Webhooks / CSV / Web-to-Lead):** Capture Lead tagged with `Campaign__c` and `Course__c`. The Dynamic Allocation Engine routes the Lead across 3 specialized Queues with IST shift/capacity balancing and starts a **15-minute First-Touch SLA**.',
     '3. **Counsellor Outreach & Demo Confirmation (Counsellor):** Send WhatsApp template (auto-moves Lead to `Counselling In Progress`), check `First-Interaction Basic Verification Completed`, save Discussion Comments, and click `Confirm Demo` (`Demo Confirmed`).',
     '4. **Lead Conversion & Automatic Admin Handoff (Counsellor / Admin / Super Admin):** Convert Lead into **Account + Contact + Opportunity** (blocked for `Sales Executive`). When converted by a Counsellor, Opportunity ownership is **automatically handed off to Admin (`Priya Sundaram`)** while Counsellor keeps Read-Only visibility.',
-    '5. **Opportunity Pipeline & Closed Won (Admin / Super Admin):** Progress Opportunity across the 6-stage Kanban/Path to **`Closed Won` (100% Probability)** — auto-promoting Account to `Customer - Direct`, creating a `Student Onboarding & Batch Allocation` Task, and approving any linked Referrer reward.',
+    '5. **Opportunity Pipeline & Closed Won (Admin / Super Admin):** Progress Opportunity across the 4-stage Kanban/Path (`Joined Demo` → `Fee Quote & EMI` → `Closed Won` / `Closed Lost`) — **`Closed Won` (100% Probability)** auto-promotes Account to `Customer - Direct`, creates a `Student Onboarding & Batch Allocation` Task, and approves any linked Referrer reward.',
     '6. **Live Campaign ROI Attribution:** Opening the source Campaign displays live **`Campaign Attribution`** rollups linking the Converted Lead and Closed Won Opportunity revenue (INR).',
     '',
     '---',
@@ -1116,7 +1077,7 @@ xmlns="http://www.w3.org/TR/REC-html40">
       <li><strong>Lead Capture &amp; Auto-Queue (All Roles / Webhooks / CSV / Web-to-Lead):</strong> Capture Lead linked to <code>Campaign__c</code> and <code>Course__c</code>; Dynamic Allocation Engine routes Lead across 3 specialized Queues with IST shift/capacity balancing and initiates a <strong>15-minute First-Touch SLA</strong>.</li>
       <li><strong>Counsellor Outreach &amp; Demo (Counsellor):</strong> Send WhatsApp template (auto-advances to <code>Counselling In Progress</code>), verify eligibility, log Discussion Comments, and click <code>Confirm Demo</code> (<code>Demo Confirmed</code>).</li>
       <li><strong>Lead Conversion &amp; Automatic Admin Handoff (Counsellor / Admin / Super Admin):</strong> Convert Lead into Account + Contact + Opportunity (blocked for <code>Sales Executive</code>). Counsellor conversions automatically hand Opportunity ownership to <strong>Admin (Priya Sundaram)</strong> while preserving Counsellor Read-Only visibility.</li>
-      <li><strong>Opportunity Closing (Admin / Super Admin):</strong> Progress Opportunity across the 11-stage Kanban/Path to <strong><code>Closed Won</code> (100% Probability)</strong> — auto-promoting Account to <code>Customer - Direct</code>, creating an Onboarding Task, and approving Referrer rewards.</li>
+      <li><strong>Opportunity Closing (Admin / Super Admin):</strong> Progress Opportunity across the 4-stage Kanban/Path (<code>Joined Demo</code> &rarr; <code>Fee Quote &amp; EMI</code> &rarr; <code>Closed Won</code> / <code>Closed Lost</code>) to <strong><code>Closed Won</code> (100% Probability)</strong> — auto-promoting Account to <code>Customer - Direct</code>, creating an Onboarding Task, and approving Referrer rewards.</li>
       <li><strong>Live Campaign ROI Attribution:</strong> Source Campaign displays live <strong>Campaign Attribution</strong> counters linking Converted Leads and Closed Won Opportunity revenue (INR).</li>
     </ol>
   </div>

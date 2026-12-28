@@ -1,4 +1,4 @@
-﻿<html xmlns:o="urn:schemas-microsoft-com:office:office"
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
 xmlns:w="urn:schemas-microsoft-com:office:word"
 xmlns="http://www.w3.org/TR/REC-html40">
 <head>
@@ -113,7 +113,7 @@ xmlns="http://www.w3.org/TR/REC-html40">
   <div class="doc-header">
     <h1>SV CRM — Platform Architecture, RBAC &amp; 8-Object Workflows Blueprint</h1>
     <p class="doc-subtitle">
-      Enterprise Reference Document · 8 CRM Objects · 4-Role RBAC (9 QA Accounts, Set 1 &amp; Set 2) · 3 Dynamic Queues &amp; 15m/48h SLA · Cloud Firestore (20 Collections, 82 Seed Docs) · Updated 2026-12-12
+      Enterprise Reference Document · 8 CRM Objects · 4-Role RBAC (9 QA Accounts, Set 1 &amp; Set 2) · 3 Dynamic Queues &amp; 15m/48h SLA · Cloud Firestore (20 Collections, 82 Seed Docs) · Updated 2026-12-22
     </p>
   </div>
 
@@ -122,9 +122,9 @@ xmlns="http://www.w3.org/TR/REC-html40">
     <ol>
       <li><strong>Campaign Creation (Super Admin / Admin):</strong> Create Marketing Campaign (<code>Planned</code> &rarr; <code>In Progress</code>, <code>IsActive = true</code>, Budgeted Cost in INR).</li>
       <li><strong>Lead Capture &amp; Auto-Queue (All Roles / Webhooks / CSV / Web-to-Lead):</strong> Capture Lead linked to <code>Campaign__c</code> and <code>Course__c</code>; Dynamic Allocation Engine routes Lead across 3 specialized Queues with IST shift/capacity balancing and initiates a <strong>15-minute First-Touch SLA</strong>.</li>
-      <li><strong>Counsellor Outreach &amp; Demo (Counsellor):</strong> Send WhatsApp template (auto-advances to <code>Working - Contacted</code>), verify eligibility, log Discussion Comments, and click <code>Confirm Demo</code> (<code>Demo Confirmed</code>).</li>
+      <li><strong>Counsellor Outreach &amp; Demo (Counsellor):</strong> Send WhatsApp template (auto-advances to <code>Counselling In Progress</code>), verify eligibility, log Discussion Comments, and click <code>Confirm Demo</code> (<code>Demo Confirmed</code>).</li>
       <li><strong>Lead Conversion &amp; Automatic Admin Handoff (Counsellor / Admin / Super Admin):</strong> Convert Lead into Account + Contact + Opportunity (blocked for <code>Sales Executive</code>). Counsellor conversions automatically hand Opportunity ownership to <strong>Admin (Priya Sundaram)</strong> while preserving Counsellor Read-Only visibility.</li>
-      <li><strong>Opportunity Closing (Admin / Super Admin):</strong> Progress Opportunity across the 11-stage Kanban/Path to <strong><code>Closed Won</code> (100% Probability)</strong> — auto-promoting Account to <code>Customer - Direct</code>, creating an Onboarding Task, and approving Referrer rewards.</li>
+      <li><strong>Opportunity Closing (Admin / Super Admin):</strong> Progress Opportunity across the 4-stage Kanban/Path (<code>Joined Demo</code> &rarr; <code>Fee Quote &amp; EMI</code> &rarr; <code>Closed Won</code> / <code>Closed Lost</code>) to <strong><code>Closed Won</code> (100% Probability)</strong> — auto-promoting Account to <code>Customer - Direct</code>, creating an Onboarding Task, and approving Referrer rewards.</li>
       <li><strong>Live Campaign ROI Attribution:</strong> Source Campaign displays live <strong>Campaign Attribution</strong> counters linking Converted Leads and Closed Won Opportunity revenue (INR).</li>
     </ol>
   </div>
@@ -159,7 +159,7 @@ xmlns="http://www.w3.org/TR/REC-html40">
           <div style="font-size:8.5pt;color:#475569;">Operations Admin</div>
         </td>
         <td style="width:140px;font-size:9pt;">14 Operational Tabs (All modules except Setup Gear &amp; Referrals)</td>
-        <td style="font-size:9pt;">Full CRUD on Leads, Contacts, Accounts, Opportunities (11-stage Kanban &amp; Closed Won/Lost), Campaigns, Tasks, Courses, Reports, Dashboards, WhatsApp Lead Automation Hub, Dynamic Queues &amp; SLA Sweep, User Provisioning (non-Super Admin).</td>
+        <td style="font-size:9pt;">Full CRUD on Leads, Contacts, Accounts, Opportunities (4-stage Kanban &amp; Closed Won/Lost), Campaigns, Tasks, Courses, Reports, Dashboards, WhatsApp Lead Automation Hub, Dynamic Queues &amp; SLA Sweep, User Provisioning (non-Super Admin).</td>
         <td style="font-size:9pt;color:#7c2d12;">Referrals &amp; Payouts hidden; Setup Console blocked; cannot create, edit, or assign Super Admin role.</td>
         <td style="width:155px;font-size:8.5pt;">Set 1: Priya Sundaram (priya.s@svprofessionals.in) · Set 2: Deepak Menon (deepak.menon@svprofessionals.in)</td>
       </tr>
@@ -181,8 +181,8 @@ xmlns="http://www.w3.org/TR/REC-html40">
           <div style="font-size:8.5pt;color:#475569;">Sales Executive</div>
         </td>
         <td style="width:140px;font-size:9pt;">2 Isolated Tabs (Home &amp; Leads only)</td>
-        <td style="font-size:9pt;">Create, view, and update Leads; log calls/notes; qualify Leads from Open - Not Contacted through Working - Contacted and Demo Confirmed; Leads-only Global Search &amp; Quick Create.</td>
-        <td style="font-size:9pt;color:#7c2d12;">Strict Leads-only isolation (all other modules hidden); blocked from Closed - Converted across Path, Guidance Bar, Kanban, and Bulk Stage (Access Restricted guard); zero access to Opportunities, Contacts, Accounts, Campaigns, WhatsApp, or Reports.</td>
+        <td style="font-size:9pt;">Create, view, and update Leads; log calls/notes; qualify Leads from New Enquiry through Counselling In Progress and Demo Confirmed; Leads-only Global Search &amp; Quick Create.</td>
+        <td style="font-size:9pt;color:#7c2d12;">Strict Leads-only isolation (all other modules hidden); blocked from Converted across Path, Guidance Bar, Kanban, and Bulk Stage (Access Restricted guard); zero access to Opportunities, Contacts, Accounts, Campaigns, WhatsApp, or Reports.</td>
         <td style="width:155px;font-size:8.5pt;">Set 1: Ananya Iyer (ananya.i@svprofessionals.in) · Set 2: Siddharth Nair (siddharth.nair@svprofessionals.in)</td>
       </tr>
     
@@ -203,27 +203,19 @@ xmlns="http://www.w3.org/TR/REC-html40">
     <tbody>
       
       <tr>
-        <td style="width:160px;font-weight:bold;color:#0B2545;">Analytics &amp; Tech Social Queue (Priority 1)</td>
-        <td style="width:110px;font-weight:bold;color:#1E5BC6;">LeastLoad Balancing</td>
-        <td style="font-size:9pt;">Campaigns cmp-1/cmp-2 · Data Analytics &amp; Software/Tech · Facebook, Instagram, Google Ads</td>
-        <td style="font-size:9pt;">Amitabh Verma (08:00–21:00 Mon-Sat, Cap 12), Neha Kulkarni (24x7 All Days, Cap 12), Rohan Deshmukh (10:00–22:00 Mon-Sat, Cap 10)</td>
-        <td style="font-size:9pt;">15m First-Touch SLA · 48h Stale Escalation · Overflow: Reassign Next Available Counsellor (Fallback Admin: Priya Sundaram)</td>
+        <td style="width:160px;font-weight:bold;color:#0B2545;">Queue 1 — Analytics, Tech &amp; Marketing (Priority 1)</td>
+        <td style="width:110px;font-weight:bold;color:#1E5BC6;">First Available Counsellor (15m Grace Window)</td>
+        <td style="font-size:9pt;">Campaigns cmp-1/cmp-2 · Data Analytics, Software &amp; Tech, Digital Marketing · Facebook, Instagram, Google Ads</td>
+        <td style="font-size:9pt;">Amitabh Verma (Primary, Cap 15) -&gt; Neha Kulkarni (Next Available on 15m Grace Timeout, Cap 15)</td>
+        <td style="font-size:9pt;">15m Grace Window before auto-reassigning to Next Available Counsellor · 48h Stale Escalation · Fallback Admin: Priya Sundaram</td>
       </tr>
     
       <tr>
-        <td style="width:160px;font-weight:bold;color:#0B2545;">Finance &amp; Leadership Queue (Priority 2)</td>
-        <td style="width:110px;font-weight:bold;color:#1E5BC6;">WeightedCapacity Balancing</td>
-        <td style="font-size:9pt;">Campaigns cmp-4/cmp-5 · Finance &amp; Accounts, Leadership · LinkedIn Lead Gen</td>
-        <td style="font-size:9pt;">Rohan Deshmukh (Weight 3, Cap 10), Amitabh Verma (Weight 2, Cap 12), Neha Kulkarni (Weight 1, 24x7, Cap 12)</td>
-        <td style="font-size:9pt;">15m First-Touch SLA · 48h Stale Escalation · Overflow: Reassign Next Available Counsellor (Fallback Admin: Priya Sundaram)</td>
-      </tr>
-    
-      <tr>
-        <td style="width:160px;font-weight:bold;color:#0B2545;">HR, Marketing &amp; Referral Pool (Priority 3)</td>
-        <td style="width:110px;font-weight:bold;color:#1E5BC6;">QueueClaiming Pool + Round-Robin Fallback</td>
-        <td style="font-size:9pt;">Campaigns cmp-3/cmp-6 · HR Management, Digital Marketing · Referral, WhatsApp, Website, Walk-in (Catch-all)</td>
-        <td style="font-size:9pt;">Neha Kulkarni (Cap 12), Amitabh Verma (Cap 12), Rohan Deshmukh (Cap 10)</td>
-        <td style="font-size:9pt;">15m Claim Timeout · Unclaimed leads visible in Queue Claim Pool banner on Leads list &amp; auto-escalate on SLA Sweep</td>
+        <td style="width:160px;font-weight:bold;color:#0B2545;">Queue 2 — Finance, Leadership, HR &amp; Referral (Priority 2 · Catch-All)</td>
+        <td style="width:110px;font-weight:bold;color:#1E5BC6;">First Available Counsellor (15m Grace Window)</td>
+        <td style="font-size:9pt;">Campaigns cmp-3/cmp-4/cmp-5/cmp-6 · Finance &amp; Accounts, Leadership, HR Management · LinkedIn, Referral, WhatsApp, Website</td>
+        <td style="font-size:9pt;">Rohan Deshmukh (Primary, Cap 15) -&gt; Kavya Nair (Next Available on 15m Grace Timeout, Cap 15)</td>
+        <td style="font-size:9pt;">15m Grace Window before auto-reassigning to Next Available Counsellor · 48h Stale Escalation · Fallback Admin: Priya Sundaram</td>
       </tr>
     
     </tbody>
@@ -254,11 +246,11 @@ xmlns="http://www.w3.org/TR/REC-html40">
               <td><strong>Entry Trigger:</strong> Campaign-tagged Meta/LinkedIn/Google Ads Lead Automation Hub, Quick Create (+ New Lead), CSV Import Wizard, or Web-to-Lead Form.</td>
             </tr>
             <tr>
-              <td><strong>Assignment Rule / Strategy:</strong> Live 3-Queue Dynamic Allocation Engine (Analytics &amp; Tech Social Queue [LeastLoad], Finance &amp; Leadership Queue [WeightedCapacity], HR/Marketing &amp; Referral Pool [QueueClaiming]) with IST shift &amp; capacity checks, 15m first-touch / 48h stale SLA escalation, and Queue Claim Pool.</td>
-              <td><strong>Terminal / Exit Outcome:</strong> After student confirms and joins Demo (Demo Confirmed), Closed - Converted (Counsellor/Admin/Super Admin only; blocked for Sales Executive) creates Account, Contact, and Opportunity with automatic Counsellor → Admin handoff to Priya Sundaram; Closed - Not Converted captures mandatory Unqualified Reason.</td>
+              <td><strong>Assignment Rule / Strategy:</strong> Live 2-Queue Counsellor Allocation Engine (Queue 1: Analytics/Tech/Marketing, Queue 2: Finance/Leadership/HR/Referral) assigning incoming leads to the First Available Counsellor with a 15-minute grace window before auto-reassigning to the next available counsellor.</td>
+              <td><strong>Terminal / Exit Outcome:</strong> After student confirms and joins Demo (Demo Confirmed), Converted (Counsellor/Admin/Super Admin only; blocked for Sales Executive) creates Account, Contact, and Opportunity with automatic Counsellor → Admin handoff to Priya Sundaram; Not Converted captures mandatory Unqualified Reason.</td>
             </tr>
             <tr>
-              <td colspan="2"><strong>Stage Progression Path:</strong> <span style="color:#1E5BC6;font-weight:bold;">1. Open - Not Contacted &rarr; 2. Working - Contacted &rarr; 3. Demo Confirmed &rarr; 4. Closed - Converted &rarr; 5. Closed - Not Converted</span></td>
+              <td colspan="2"><strong>Stage Progression Path:</strong> <span style="color:#1E5BC6;font-weight:bold;">1. New Enquiry &rarr; 2. Counselling In Progress &rarr; 3. Demo Confirmed &rarr; 4. Converted &rarr; 5. Not Converted</span></td>
             </tr>
           </table>
 
@@ -277,24 +269,24 @@ xmlns="http://www.w3.org/TR/REC-html40">
             <tr>
               <td style="text-align:center;font-weight:bold;width:45px;">#1</td>
               <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Open - Not Contacted</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Open - Not Contacted</div>
+                <div style="font-weight:bold;color:#0B2545;">New Enquiry</div>
+                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">New Enquiry</div>
               </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">15 mins (Hot) / 4 hrs</td>
+              <td style="width:130px;font-weight:bold;color:#1E5BC6;">15 mins grace window</td>
               <td>
-                <div style="margin-bottom:4pt;">Verify candidate +91 mobile &amp; email, check tagged Social Media Campaign &amp; Training Type, and make first Phone Call / WhatsApp outreach.</div>
+                <div style="margin-bottom:4pt;">Verify candidate +91 mobile &amp; email, check tagged Social Media Campaign &amp; Training Type, and make first Phone Call / WhatsApp outreach within the 15-minute grace window.</div>
                 <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> Phone, Email, CourseName__c, Training_Type__c, CampaignName__c, OwnerName</div>
               </td>
               <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Route via 3 Dynamic Counsellor Allocation Queues (capacity, shift &amp; load-balancing)</li><li>Send real-time Lead Assigned Alert &amp; Bell Notification to assigned Counsellor</li><li>Auto-reassign or escalate if configurable First-Response SLA (15m / 4h) is missed</li></ul>
+                <ul style="margin:0;padding-left:14pt;"><li>Assign immediately to the First Available Counsellor across the 2 specialized Allocation Queues</li><li>Send real-time Lead Assigned Alert &amp; Bell Notification to assigned Counsellor</li><li>15-minute grace period: auto-reassign to the next available counsellor if no response within 15 mins</li></ul>
               </td>
             </tr>
           
             <tr>
               <td style="text-align:center;font-weight:bold;width:45px;">#2</td>
               <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Working - Contacted</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Working - Contacted</div>
+                <div style="font-weight:bold;color:#0B2545;">Counselling In Progress</div>
+                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Counselling In Progress</div>
               </td>
               <td style="width:130px;font-weight:bold;color:#1E5BC6;">48 hrs counselling SLA</td>
               <td>
@@ -325,24 +317,24 @@ xmlns="http://www.w3.org/TR/REC-html40">
             <tr>
               <td style="text-align:center;font-weight:bold;width:45px;">#4</td>
               <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Closed - Converted</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Closed - Converted</div>
+                <div style="font-weight:bold;color:#0B2545;">Converted</div>
+                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Converted</div>
               </td>
               <td style="width:130px;font-weight:bold;color:#1E5BC6;">Converted to Opp</td>
               <td>
-                <div style="margin-bottom:4pt;">Student joined the Demo! Lead converted into Account, Contact, and Opportunity routed to Admin / Super Admin for batch closing (Closed Won / Closed Lost / On Hold).</div>
+                <div style="margin-bottom:4pt;">Student joined the Demo! Lead converted into Account, Contact, and Opportunity routed to Admin / Super Admin for fee closure (Closed Won / Closed Lost).</div>
                 <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> ConvertedDate, ConvertedContactId, ConvertedOpportunityId</div>
               </td>
               <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Launch Salesforce Lead Conversion Wizard automatically</li><li>Hand off converted Opportunity ownership to Admin / Super Admin &amp; notify them</li><li>Set IsConverted = true and stamp ConvertedDate</li></ul>
+                <ul style="margin:0;padding-left:14pt;"><li>Launch Lead Conversion Wizard automatically</li><li>Hand off converted Opportunity ownership to Admin / Super Admin &amp; notify them</li><li>Set IsConverted = true and stamp ConvertedDate</li></ul>
               </td>
             </tr>
           
             <tr>
               <td style="text-align:center;font-weight:bold;width:45px;">#5</td>
               <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Closed - Not Converted</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Closed - Not Converted</div>
+                <div style="font-weight:bold;color:#0B2545;">Not Converted</div>
+                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Not Converted</div>
               </td>
               <td style="width:130px;font-weight:bold;color:#1E5BC6;">Closed</td>
               <td>
@@ -360,18 +352,18 @@ xmlns="http://www.w3.org/TR/REC-html40">
       <br clear="all" style="page-break-before:auto;" />
         <div class="object-section">
           <h2>2. Opportunity (Opportunity) Workflow</h2>
-          <p class="summary">11-stage Salesforce Admissions &amp; Corporate Revenue Pipeline with intermediate discovery stages, On Hold pause option, and Admin / Super Admin batch enrolment closing (Closed Won / Closed Lost).</p>
+          <p class="summary">4-stage Admissions &amp; Batch Enrolment Pipeline (Joined Demo -&gt; Fee Quote &amp; EMI -&gt; Closed Won / Closed Lost) managed by Admin and Super Admin.</p>
           <table class="meta-table">
             <tr>
-              <td><strong>Lifecycle Path Field:</strong> <code>StageName</code> (11 Stages)</td>
+              <td><strong>Lifecycle Path Field:</strong> <code>StageName</code> (4 Stages)</td>
               <td><strong>Entry Trigger:</strong> Created automatically when Counsellor/Admin converts a Demo-joined Lead, or directly by Admin/Super Admin via + New Opportunity.</td>
             </tr>
             <tr>
               <td><strong>Assignment Rule / Strategy:</strong> Routed automatically upon Counsellor Lead Conversion to Admin (Priya Sundaram / Deepak Menon) or Super Admin (Rajesh Sharma / Vikram Malhotra) for batch onboarding and closing. Counsellors retain strict Read-Only visibility; Sales Executives have zero access.</td>
-              <td><strong>Terminal / Exit Outcome:</strong> Closed Won (100% — Fee Paid &amp; Joined Batch) triggers Student Onboarding Task, promotes Account to Customer - Direct, updates live Campaign Attribution ROI &amp; approves Referrer reward; On Hold keeps deal open; Closed Lost captures mandatory Loss Reason.</td>
+              <td><strong>Terminal / Exit Outcome:</strong> Closed Won (100% — Enrolled) triggers Student Onboarding Task, promotes Account to Customer - Direct, updates live Campaign Attribution ROI &amp; approves Referrer reward; Closed Lost captures mandatory Loss Reason (including Deferred to Next Batch).</td>
             </tr>
             <tr>
-              <td colspan="2"><strong>Stage Progression Path:</strong> <span style="color:#1E5BC6;font-weight:bold;">1. Prospecting &rarr; 2. Qualification &rarr; 3. Needs Analysis &rarr; 4. Value Proposition &rarr; 5. Id. Decision Makers &rarr; 6. Perception Analysis &rarr; 7. Proposal/Price Quote &rarr; 8. Negotiation/Review &rarr; 9. On Hold &rarr; 10. Closed Won &rarr; 11. Closed Lost</span></td>
+              <td colspan="2"><strong>Stage Progression Path:</strong> <span style="color:#1E5BC6;font-weight:bold;">1. Joined Demo &rarr; 2. Fee Quote &amp; EMI &rarr; 3. Closed Won &rarr; 4. Closed Lost</span></td>
             </tr>
           </table>
 
@@ -390,154 +382,42 @@ xmlns="http://www.w3.org/TR/REC-html40">
             <tr>
               <td style="text-align:center;font-weight:bold;width:45px;">#1</td>
               <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Prospecting (10%)</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Prospecting</div>
+                <div style="font-weight:bold;color:#0B2545;">Joined Demo (25%)</div>
+                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Joined Demo</div>
               </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">24 hrs initial discovery</td>
+              <td style="width:130px;font-weight:bold;color:#1E5BC6;">24 hrs post-demo alignment</td>
               <td>
-                <div style="margin-bottom:4pt;">Review candidate profile or corporate inquiry, confirm primary Contact &amp; Account association, and verify target course batch.</div>
+                <div style="margin-bottom:4pt;">Candidate attended the live faculty demo session (or corporate L&amp;D scoping call). Confirm preferred course track, weekday/weekend batch timing, and study mode (Online / Classroom / Hybrid).</div>
                 <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> AccountName, PrimaryContactName__c, CourseName__c, LeadSource</div>
               </td>
               <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Set Probability = 10% and Forecast Category = Pipeline</li><li>Stamp NextStep = &quot;Complete Qualification &amp; Academic Fit Check&quot;</li></ul>
+                <ul style="margin:0;padding-left:14pt;"><li>Set Probability = 25% and Forecast Category = Pipeline</li><li>Stamp NextStep = &quot;Share Fee Quote, Scholarship &amp; EMI Options&quot;</li></ul>
               </td>
             </tr>
           
             <tr>
               <td style="text-align:center;font-weight:bold;width:45px;">#2</td>
               <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Qualification (10%)</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Qualification</div>
+                <div style="font-weight:bold;color:#0B2545;">Fee Quote &amp; EMI (60%)</div>
+                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Fee Quote &amp; EMI</div>
               </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">48 hrs academic &amp; budget fit</td>
+              <td style="width:130px;font-weight:bold;color:#1E5BC6;">48 hrs quote &amp; registration closure</td>
               <td>
-                <div style="margin-bottom:4pt;">Validate academic prerequisites, work experience, and learning goals; confirm target batch start date and fee budget.</div>
-                <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> Amount, CloseDate, CourseName__c, NextStep</div>
+                <div style="margin-bottom:4pt;">Official course fee breakdown, approved scholarship/discount, and EMI or instalment plans are shared with candidate or sponsor. Resolve objections, reserve seat, and collect registration fee.</div>
+                <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> Amount, ExpectedRevenue, CloseDate, NextStep</div>
               </td>
               <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Set Probability = 10% and Forecast Category = Pipeline</li><li>Create Needs Analysis &amp; Career Mapping Task (+2 days)</li></ul>
+                <ul style="margin:0;padding-left:14pt;"><li>Elevate Probability = 60% and Forecast Category = Commit</li><li>Auto-create High-Priority Task: &quot;Collect Registration Fee &amp; Finalize Batch Seat&quot; (+1 day)</li></ul>
               </td>
             </tr>
           
             <tr>
               <td style="text-align:center;font-weight:bold;width:45px;">#3</td>
               <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Needs Analysis (20%)</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Needs Analysis</div>
-              </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">3 days career counselling</td>
-              <td>
-                <div style="margin-bottom:4pt;">Conduct detailed 1-on-1 syllabus walkthrough, map career outcomes, and identify scholarship or EMI financing needs.</div>
-                <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> CourseName__c, Amount, ExpectedRevenue, Description</div>
-              </td>
-              <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Set Probability = 20% and Forecast Category = Pipeline</li><li>Update NextStep = &quot;Invite to Masterclass / Faculty Demo Session&quot;</li></ul>
-              </td>
-            </tr>
-          
-            <tr>
-              <td style="text-align:center;font-weight:bold;width:45px;">#4</td>
-              <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Value Proposition (50%)</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Value Proposition</div>
-              </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">5 days demo &amp; placement ROI</td>
-              <td>
-                <div style="margin-bottom:4pt;">Share placement track record, alumni testimonials, and live project portfolio; host faculty demo or sample lecture.</div>
-                <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> Amount, Probability, ForecastCategoryName, CampaignName</div>
-              </td>
-              <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Elevate Probability = 50% and Forecast Category = Best Case</li><li>Recalculate Expected Revenue (Amount × 50%)</li></ul>
-              </td>
-            </tr>
-          
-            <tr>
-              <td style="text-align:center;font-weight:bold;width:45px;">#5</td>
-              <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Id. Decision Makers (60%)</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Id. Decision Makers</div>
-              </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">3 days stakeholder alignment</td>
-              <td>
-                <div style="margin-bottom:4pt;">Identify co-sponsors (parents for students, L&amp;D / HR heads for corporate batches) and schedule joint alignment call.</div>
-                <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> PrimaryContactName__c, AccountName, NextStep</div>
-              </td>
-              <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Elevate Probability = 60% and Forecast Category = Best Case</li><li>Update NextStep = &quot;Conduct Parent / Corporate Sponsor Review&quot;</li></ul>
-              </td>
-            </tr>
-          
-            <tr>
-              <td style="text-align:center;font-weight:bold;width:45px;">#6</td>
-              <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Perception Analysis (70%)</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Perception Analysis</div>
-              </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">48 hrs objection resolution</td>
-              <td>
-                <div style="margin-bottom:4pt;">Address curriculum, timing, or placement support questions and confirm preferred study mode (Online / Classroom / Hybrid).</div>
-                <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> CourseName__c, ExpectedRevenue, NextStep</div>
-              </td>
-              <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Elevate Probability = 70% and Forecast Category = Best Case</li><li>Update NextStep = &quot;Generate Formal Offer &amp; Fee Quote&quot;</li></ul>
-              </td>
-            </tr>
-          
-            <tr>
-              <td style="text-align:center;font-weight:bold;width:45px;">#7</td>
-              <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Proposal/Price Quote (75%)</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Proposal/Price Quote</div>
-              </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">24 hrs quote dispatch</td>
-              <td>
-                <div style="margin-bottom:4pt;">Send official admission offer letter, fee breakdown, and installment/loan options via Email and WhatsApp.</div>
-                <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> Amount, ExpectedRevenue, CloseDate, NextStep</div>
-              </td>
-              <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Elevate Probability = 75% and Forecast Category = Commit</li><li>Auto-create Task: &quot;Follow up on Admission Offer &amp; Fee Quote&quot; (+2 days)</li></ul>
-              </td>
-            </tr>
-          
-            <tr>
-              <td style="text-align:center;font-weight:bold;width:45px;">#8</td>
-              <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Negotiation/Review (90%)</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Negotiation/Review</div>
-              </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">48 hrs closing window</td>
-              <td>
-                <div style="margin-bottom:4pt;">Finalize scholarship approval or EMI sanction, verify seat reservation, and collect registration payment link confirmation.</div>
-                <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> Amount, CloseDate, Probability, NextStep</div>
-              </td>
-              <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Elevate Probability = 90% and Forecast Category = Commit</li><li>Auto-create High-Priority Task: &quot;Collect Registration Fee &amp; Seat Confirmation&quot; (+1 day)</li></ul>
-              </td>
-            </tr>
-          
-            <tr>
-              <td style="text-align:center;font-weight:bold;width:45px;">#9</td>
-              <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">On Hold (25%)</div>
-                <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">On Hold</div>
-              </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">Paused / Next Batch Follow-Up</td>
-              <td>
-                <div style="margin-bottom:4pt;">Student needs additional time (salary credit, semester exams, or relocation) before joining the batch. Keep Opportunity open for Admin follow-up.</div>
-                <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> CloseDate, NextStep, Description, OwnerName</div>
-              </td>
-              <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Set Probability = 25%, Forecast Category = Pipeline, IsClosed = false</li><li>Stamp NextStep = &quot;Follow up for next batch intake &amp; clear enrollment blocker&quot;</li></ul>
-              </td>
-            </tr>
-          
-            <tr>
-              <td style="text-align:center;font-weight:bold;width:45px;">#10</td>
-              <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Closed Won (100%)</div>
+                <div style="font-weight:bold;color:#0B2545;">Closed Won (100% — Enrolled)</div>
                 <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Closed Won</div>
               </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">Batch Fee Paid &amp; Enrolled</td>
+              <td style="width:130px;font-weight:bold;color:#1E5BC6;">Fee Paid &amp; Batch Enrolled</td>
               <td>
                 <div style="margin-bottom:4pt;">Student paid fee &amp; joined batch! Admin/Super Admin verifies fee receipt, triggers LMS &amp; batch onboarding task, updates Campaign ROI, and approves Referrer reward.</div>
                 <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> Amount, CloseDate, CampaignName, ReferrerName__c</div>
@@ -548,14 +428,14 @@ xmlns="http://www.w3.org/TR/REC-html40">
             </tr>
           
             <tr>
-              <td style="text-align:center;font-weight:bold;width:45px;">#11</td>
+              <td style="text-align:center;font-weight:bold;width:45px;">#4</td>
               <td style="width:160px;">
-                <div style="font-weight:bold;color:#0B2545;">Closed Lost (0%)</div>
+                <div style="font-weight:bold;color:#0B2545;">Closed Lost (0% — Dropped)</div>
                 <div style="font-size:9pt;color:#475569;font-family:Consolas,monospace;">Closed Lost</div>
               </td>
-              <td style="width:130px;font-weight:bold;color:#1E5BC6;">Not Joined</td>
+              <td style="width:130px;font-weight:bold;color:#1E5BC6;">Dropped / Deferred</td>
               <td>
-                <div style="margin-bottom:4pt;">Student did not join the batch. Record mandatory Loss Reason (High Fee, Joined Competitor, Schedule Clash) for pipeline diagnostics and re-nurture.</div>
+                <div style="margin-bottom:4pt;">Candidate did not enroll in the cohort. Record mandatory Loss Reason (High Fee, Joined Competitor, Deferred to Next Batch, Unresponsive / No Show, etc.) for pipeline diagnostics.</div>
                 <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> Loss_Reason__c, CloseDate, Description</div>
               </td>
               <td style="width:230px;">
@@ -1046,7 +926,7 @@ xmlns="http://www.w3.org/TR/REC-html40">
             </tr>
             <tr>
               <td><strong>Assignment Rule / Strategy:</strong> Assigned to Record Owner automatically by Lead Queue/SLA/Opportunity/Campaign workflow rules or manually via Activity Composer.</td>
-              <td><strong>Terminal / Exit Outcome:</strong> Completed sets IsClosed = true, stamps parent Last_Activity_Date__c, and auto-advances Open Leads to Working - Contacted.</td>
+              <td><strong>Terminal / Exit Outcome:</strong> Completed sets IsClosed = true, stamps parent Last_Activity_Date__c, and auto-advances New Enquiry Leads to Counselling In Progress.</td>
             </tr>
             <tr>
               <td colspan="2"><strong>Stage Progression Path:</strong> <span style="color:#1E5BC6;font-weight:bold;">1. Not Started &rarr; 2. In Progress &rarr; 3. Waiting on someone else &rarr; 4. Deferred &rarr; 5. Completed</span></td>
@@ -1141,7 +1021,7 @@ xmlns="http://www.w3.org/TR/REC-html40">
                 <div style="font-size:9pt;color:#475569;"><strong>Key Fields:</strong> Subject, CallDisposition, Description, IsClosed</div>
               </td>
               <td style="width:230px;">
-                <ul style="margin:0;padding-left:14pt;"><li>Automatically set IsClosed = true and move to Past Activity Logs</li><li>If Call/WhatsApp on an Open - Not Contacted Lead, auto-advance Lead to Working - Contacted</li></ul>
+                <ul style="margin:0;padding-left:14pt;"><li>Automatically set IsClosed = true and move to Past Activity Logs</li><li>If Call/WhatsApp on a New Enquiry Lead, auto-advance Lead to Counselling In Progress</li></ul>
               </td>
             </tr>
           

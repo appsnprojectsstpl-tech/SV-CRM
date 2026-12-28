@@ -23,6 +23,11 @@ import {
   testGmailSmtpDelivery,
   validateEmailSendInput,
 } from './server/emailService.ts';
+import {
+  extractGeminiHttpError,
+  runRoleAssistantChat,
+  runWhatsAppThreadTriage,
+} from './server/assistantService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -299,6 +304,37 @@ async function createServer() {
       return res.status(result.ok ? 200 : 502).json(result);
     }
   );
+
+  // ===========================================================================
+  // 3C. ROLE-AWARE AI WORK ASSISTANT & WHATSAPP TRIAGE (GEMINI INTERACTIONS API)
+  // ===========================================================================
+  app.post('/api/assistant/chat', requireCrmClientHeader, async (req: Request, res: Response) => {
+    const body = req.body || {};
+    if (typeof body.question !== 'string' || !body.question.trim() || !body.context?.user) {
+      return res.status(400).json({ ok: false, error: 'question and role context are required.' });
+    }
+    try {
+      const result = await runRoleAssistantChat(body, process.env);
+      return res.status(200).json(result);
+    } catch (err) {
+      const mapped = extractGeminiHttpError(err);
+      return res.status(mapped.status).json({ ok: false, error: mapped.message });
+    }
+  });
+
+  app.post('/api/assistant/whatsapp-triage', requireCrmClientHeader, async (req: Request, res: Response) => {
+    const body = req.body || {};
+    if (!body.thread || typeof body.thread.leadId !== 'string') {
+      return res.status(400).json({ ok: false, error: 'WhatsApp thread payload is required.' });
+    }
+    try {
+      const result = await runWhatsAppThreadTriage(body, process.env);
+      return res.status(200).json(result);
+    } catch (err) {
+      const mapped = extractGeminiHttpError(err);
+      return res.status(mapped.status).json({ ok: false, error: mapped.message });
+    }
+  });
 
   // ===========================================================================
   // 4. FRONTEND STATIC / VITE MIDDLEWARE

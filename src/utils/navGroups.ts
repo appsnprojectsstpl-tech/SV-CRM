@@ -73,7 +73,7 @@ export const NAV_GROUP_DEFINITIONS: NavGroupDefinition[] = [
       { key: 'Contacts', label: 'Contacts', description: 'Candidates & decision makers', hasRecentRecords: true },
       { key: 'Accounts', label: 'Accounts', description: 'Institutes & corporate partners', hasRecentRecords: true },
       { key: 'Opportunities', label: 'Opportunities', description: 'Admissions & deal pipeline', hasRecentRecords: true },
-      { key: 'Approvals', label: 'Discount Approvals', description: '1-level Management discount queue (1 of 4)' },
+      { key: 'Approvals', label: 'Managers Approval Queue', description: 'Managers queue for Lead discount approvals' },
     ],
   },
   {
@@ -180,6 +180,7 @@ export function getActiveTabDisplayLabel(entries: VisibleNavEntry[], activeTab: 
       ? `${matched.entry.label} · ${matched.item.label}`
       : matched.item.label;
   }
+  if (activeTab === 'Assistant') return 'AI Assistant & WhatsApp Monitor';
   if (activeTab === 'Setup') return 'Setup & Administration';
   if (activeTab === 'Firestore') return 'Firestore Explorer';
   return activeTab;

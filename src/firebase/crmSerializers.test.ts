@@ -111,7 +111,7 @@ describe('Firestore Blueprint Serialization & Schema Conformance', () => {
     SEED_PERMISSION_SETS.forEach(ps => validateSerializedAgainstBlueprint('crm_permission_sets', serializeForCollection('crm_permission_sets', ps, testUid)));
   });
 
-  it('serializes all seed Users, Auth Directory, 3 Allocation Queues, and SLA Policy cleanly', () => {
+  it('serializes all seed Users, Auth Directory, 2 Allocation Queues, and SLA Policy cleanly', () => {
     SEED_USERS.forEach(u =>
       validateSerializedAgainstBlueprint(
         'crm_users',
@@ -134,7 +134,8 @@ describe('Firestore Blueprint Serialization & Schema Conformance', () => {
       )
     );
     const queues = createDefaultAllocationQueues();
-    assert.equal(queues.length, 3);
+    assert.equal(queues.length, 2);
+    assert.equal(queues[0].assignmentMode, 'FirstAvailable');
     queues.forEach(q => validateSerializedAgainstBlueprint('crm_queues', serializeForCollection('crm_queues', q, testUid)));
     const policy = createDefaultSLAPolicy();
     validateSerializedAgainstBlueprint('crm_sla_policy', serializeForCollection('crm_sla_policy', policy, testUid));
@@ -416,9 +417,17 @@ describe('Firestore Blueprint Serialization & Schema Conformance', () => {
     };
     const serialized = serializeForCollection('crm_opportunities', legacyOpp, testUid);
     assert.equal('Type' in serialized, false);
-    assert.equal(serialized.StageName, 'Fee Quote Shared');
+    assert.equal(serialized.StageName, 'Fee Quote & EMI');
     assert.equal(serialized.LeadSource, 'Other');
     assert.equal(serialized.Loss_Reason__c, 'Deferred to Next Batch');
     validateSerializedAgainstBlueprint('crm_opportunities', serialized);
+
+    const legacySixStage = serializeForCollection(
+      'crm_opportunities',
+      { ...legacyOpp, StageName: 'On Hold / Next Batch' },
+      testUid
+    );
+    assert.equal(legacySixStage.StageName, 'Fee Quote & EMI');
+    validateSerializedAgainstBlueprint('crm_opportunities', legacySixStage);
   });
 });

@@ -16,15 +16,15 @@ const admin = SEED_USERS.find(u => u.id === 'usr-2')!;
 const counsellor = SEED_USERS.find(u => u.id === 'usr-3')!;
 const salesExec = SEED_USERS.find(u => u.id === 'usr-4')!;
 
-test('SEED_USERS roster contains 2 complete tester sets for all 4 core roles (9 active users including 3 Counsellors for dynamic queues)', () => {
-  assert.equal(SEED_USERS.length, 9);
+test('SEED_USERS roster contains complete tester sets for all 4 core roles (10 active users including 4 Counsellors distributed across 2 queues)', () => {
+  assert.equal(SEED_USERS.length, 10);
   assert.equal(superAdmin.UserRoleName, 'Super Admin');
   assert.equal(admin.UserRoleName, 'Admin');
   assert.equal(counsellor.UserRoleName, 'Counsellor');
   assert.equal(salesExec.UserRoleName, 'Sales Executive');
   assert.equal(SEED_USERS.filter(u => u.UserRoleName === 'Super Admin').length, 2);
   assert.equal(SEED_USERS.filter(u => u.UserRoleName === 'Admin').length, 2);
-  assert.equal(SEED_USERS.filter(u => u.UserRoleName === 'Counsellor').length, 3);
+  assert.equal(SEED_USERS.filter(u => u.UserRoleName === 'Counsellor').length, 4);
   assert.equal(SEED_USERS.filter(u => u.UserRoleName === 'Sales Executive').length, 2);
 
   const superAdmin2 = SEED_USERS.find(u => u.id === 'usr-10')!;

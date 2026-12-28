@@ -26,14 +26,14 @@ export const DEFAULT_LEAD_STAGE_SPECS: LeadStageFlowSpec[] = [
     status: 'New Enquiry',
     stepOrder: 1,
     label: 'New Enquiry',
-    slaTarget: '15 mins (Hot) / 4 hrs',
+    slaTarget: '15 mins grace window',
     guidance:
-      'Verify candidate +91 mobile & email, check tagged Social Media Campaign & Training Type, and make first Phone Call / WhatsApp outreach.',
+      'Verify candidate +91 mobile & email, check tagged Social Media Campaign & Training Type, and make first Phone Call / WhatsApp outreach within the 15-minute grace window.',
     keyFields: ['Phone', 'Email', 'CourseName__c', 'Training_Type__c', 'CampaignName__c', 'OwnerName'],
     automatedActions: [
-      'Route via 3 Dynamic Counsellor Allocation Queues (capacity, shift & load-balancing)',
+      'Assign immediately to the First Available Counsellor across the 2 specialized Allocation Queues',
       'Send real-time Lead Assigned Alert & Bell Notification to assigned Counsellor',
-      'Auto-reassign or escalate if configurable First-Response SLA (15m / 4h) is missed',
+      '15-minute grace period: auto-reassign to the next available counsellor if no response within 15 mins',
     ],
   },
   {
@@ -69,7 +69,7 @@ export const DEFAULT_LEAD_STAGE_SPECS: LeadStageFlowSpec[] = [
     label: 'Converted',
     slaTarget: 'Converted to Opp',
     guidance:
-      'Student joined the Demo! Lead converted into Account, Contact, and Opportunity routed to Admin / Super Admin for batch closing (Closed Won / Closed Lost / On Hold).',
+      'Student joined the Demo! Lead converted into Account, Contact, and Opportunity routed to Admin / Super Admin for fee closure (Closed Won / Closed Lost).',
     keyFields: ['ConvertedDate', 'ConvertedContactId', 'ConvertedOpportunityId'],
     automatedActions: [
       'Launch Lead Conversion Wizard automatically',
@@ -98,14 +98,14 @@ export const DEFAULT_LEAD_ASSIGNMENT_RULES: LeadAssignmentRuleEntry[] = [
   {
     id: 'lar-1',
     sortOrder: 1,
-    name: 'Analytics & Tech Social Campaigns → Queue 1',
+    name: 'Analytics, Tech & Digital Marketing → Queue 1',
     isActive: true,
     criteriaSummary:
-      'Training Type in [Data Analytics, Software & Tech] OR Meta/Google Analytics Campaigns -> Analytics & Tech Social Queue (Least-Load)',
+      'Training Type in [Data Analytics, Software & Tech, Digital Marketing] OR Meta/Google Campaigns -> Queue 1 (First Available, 15m grace)',
     campaignIds: ['cmp-1', 'cmp-2'],
-    trainingTypes: ['Data Analytics', 'Software & Tech'],
+    trainingTypes: ['Data Analytics', 'Software & Tech', 'Digital Marketing'],
     channelSources: ['Facebook', 'Instagram', 'Google Ads'],
-    courseKeywords: ['Analytics', 'Data', 'Tech', 'AI', 'Cloud', 'Full Stack'],
+    courseKeywords: ['Analytics', 'Data', 'Tech', 'AI', 'Cloud', 'Full Stack', 'Marketing', 'Power BI', 'Tableau'],
     strategy: 'AllocationQueue',
     queueId: 'queue-1',
     taskPriority: 'High',
@@ -113,14 +113,15 @@ export const DEFAULT_LEAD_ASSIGNMENT_RULES: LeadAssignmentRuleEntry[] = [
   {
     id: 'lar-2',
     sortOrder: 2,
-    name: 'Finance & Executive Leadership Campaigns → Queue 2',
+    name: 'Finance, Leadership, HR & Referrals → Queue 2',
     isActive: true,
     criteriaSummary:
-      'Training Type in [Finance & Accounts, Leadership] OR LinkedIn/Finance Campaigns -> Finance & Leadership Queue (Weighted Capacity)',
-    campaignIds: ['cmp-4', 'cmp-5'],
-    trainingTypes: ['Finance & Accounts', 'Leadership'],
-    channelSources: ['LinkedIn'],
-    courseKeywords: ['Financial', 'Finance', 'Leadership', 'GST', 'Fintech', 'Product'],
+      'Training Type in [Finance & Accounts, Leadership, HR Management] OR LinkedIn/WhatsApp/Referral -> Queue 2 (First Available, 15m grace)',
+    campaignIds: ['cmp-3', 'cmp-4', 'cmp-5', 'cmp-6'],
+    trainingTypes: ['Finance & Accounts', 'Leadership', 'HR Management'],
+    channelSources: ['LinkedIn', 'Referral', 'WhatsApp', 'Website'],
+    leadSources: ['Referral'],
+    courseKeywords: ['Financial', 'Finance', 'Leadership', 'GST', 'Fintech', 'Product', 'HR', 'Talent'],
     strategy: 'AllocationQueue',
     queueId: 'queue-2',
     taskPriority: 'High',
@@ -128,37 +129,21 @@ export const DEFAULT_LEAD_ASSIGNMENT_RULES: LeadAssignmentRuleEntry[] = [
   {
     id: 'lar-3',
     sortOrder: 3,
-    name: 'HR, Digital Marketing & Referrals → Queue 3',
+    name: 'General Catch-All Pool → Queue 2',
     isActive: true,
     criteriaSummary:
-      'Training Type in [HR Management, Digital Marketing] OR WhatsApp/Referral/Website -> HR, Marketing & Referral Pool (Queue-Claiming)',
-    campaignIds: ['cmp-3', 'cmp-6'],
-    trainingTypes: ['HR Management', 'Digital Marketing'],
-    channelSources: ['Referral', 'WhatsApp', 'Website'],
-    leadSources: ['Referral'],
-    cities: ['Mumbai', 'Pune', 'Bengaluru', 'Delhi NCR'],
+      'Routes any remaining incoming Leads to the First Available Counsellor in Queue 2 (15m grace)',
+    matchAll: true,
     strategy: 'AllocationQueue',
-    queueId: 'queue-3',
+    queueId: 'queue-2',
     taskPriority: 'Normal',
   },
   {
     id: 'lar-4',
     sortOrder: 4,
-    name: 'Overflow Pool → Queue 3 (Catch-All)',
-    isActive: true,
-    criteriaSummary:
-      'Routes any remaining Leads into HR, Marketing & Referral Pool or active Counsellors evenly',
-    matchAll: true,
-    strategy: 'AllocationQueue',
-    queueId: 'queue-3',
-    taskPriority: 'Normal',
-  },
-  {
-    id: 'lar-5',
-    sortOrder: 5,
     name: 'Default Operations Admin Fallback',
     isActive: true,
-    criteriaSummary: 'Fallback if no Counsellor is active across all queues',
+    criteriaSummary: 'Fallback to Manager if no Counsellor is available across both queues',
     matchAll: true,
     strategy: 'SpecificUser',
     assignToUserId: 'usr-2', // Priya Sundaram (Admin)
@@ -169,7 +154,7 @@ export const DEFAULT_LEAD_ASSIGNMENT_RULES: LeadAssignmentRuleEntry[] = [
 export function createDefaultLeadFlowConfig(): LeadFlowConfig {
   return {
     id: 'flow-lead-default',
-    name: 'Dynamic 3-Queue Campaign & Training-Type Lead Flow',
+    name: 'Dynamic 2-Queue First-Available Lead Flow (15m Grace)',
     isActive: true,
     autoAssignOnCreate: true,
     autoCreateInitialTask: true,
@@ -223,16 +208,7 @@ function ruleMatchesLead(
   const courseName = String(lead.CourseName__c || lead.courseName || '').trim();
   const rating = String(lead.Rating || lead.rating || '').trim() as LeadRating;
 
-  // Topic/Training Type & Campaign checks take precedence when present
-  if (rule.trainingTypes && rule.trainingTypes.length > 0 && trainingType) {
-    if (rule.trainingTypes.some(t => t.toLowerCase() === trainingType.toLowerCase())) {
-      return true;
-    }
-    // If lead explicitly specifies a trainingType that belongs to another track, don't let generic channel steal it
-    if (!rule.campaignIds?.includes(campaignId)) {
-      return false;
-    }
-  }
+  // Campaign & Course Keyword checks take precedence when present, then Training Type
   if (rule.campaignIds && rule.campaignIds.length > 0 && campaignId) {
     if (rule.campaignIds.includes(campaignId)) return true;
   }
@@ -240,6 +216,12 @@ function ruleMatchesLead(
     if (rule.courseKeywords.some(kw => courseName.toLowerCase().includes(kw.toLowerCase()))) {
       return true;
     }
+  }
+  if (rule.trainingTypes && rule.trainingTypes.length > 0 && trainingType) {
+    if (rule.trainingTypes.some(t => t.toLowerCase() === trainingType.toLowerCase())) {
+      return true;
+    }
+    return false;
   }
   if (rule.channelSources && rule.channelSources.length > 0 && channel) {
     if (rule.channelSources.some(s => s.toLowerCase() === channel.toLowerCase())) return true;

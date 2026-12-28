@@ -357,9 +357,7 @@ export interface Contact {
 
 export type OpportunityStage =
   | 'Joined Demo'
-  | 'Fee Quote Shared'
-  | 'Fee Negotiation / EMI Review'
-  | 'On Hold / Next Batch'
+  | 'Fee Quote & EMI'
   | 'Closed Won'
   | 'Closed Lost';
 
@@ -863,7 +861,7 @@ export interface LeadAssignmentRuleEntry {
   taskPriority: TaskPriority;
 }
 
-export type QueueAssignmentMode = 'RoundRobin' | 'LeastLoad' | 'WeightedCapacity' | 'QueueClaiming';
+export type QueueAssignmentMode = 'FirstAvailable' | 'RoundRobin' | 'LeastLoad' | 'WeightedCapacity' | 'QueueClaiming';
 export type CounsellorShiftDays = 'Mon-Sat' | 'Mon-Fri' | 'All Days';
 
 export interface QueueMemberConfig {
@@ -905,8 +903,8 @@ export interface AllocationQueue {
 
 export interface SLAPolicyConfig {
   id: string;
-  firstResponseSlaMinutes: number; // Default 15 mins (Hot)
-  warmResponseSlaMinutes: number; // Default 240 mins (4 hrs)
+  firstResponseSlaMinutes: number; // Default 15 mins grace window before reassigning
+  warmResponseSlaMinutes: number; // Default 15 mins grace window before reassigning
   counsellingSlaHours: number; // Default 48 hrs
   demoFollowUpHours: number; // Default 24 hrs
   schedulerEnabled: boolean;

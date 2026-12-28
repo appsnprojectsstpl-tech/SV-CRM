@@ -116,8 +116,8 @@ export const LeadDiscountApprovalCard: React.FC<LeadDiscountApprovalCardProps> =
         currentUser
       );
       showToast(
-        `Discount Sent for Approval (${res.request.requestCode})`,
-        `Lead routed to ${res.request.approverNames.length} Management approvers (any 1 approves). ${res.emailDeliverySummary}`,
+        `Sent to Managers Approval Queue (${res.request.requestCode})`,
+        `Discount request routed to the Managers Approval Queue (${res.request.approverNames.length} Managers). ${res.emailDeliverySummary}`,
         'success'
       );
       setIsFormOpen(false);
@@ -194,14 +194,14 @@ export const LeadDiscountApprovalCard: React.FC<LeadDiscountApprovalCardProps> =
           <BadgePercent className="w-4 h-4 text-[#1E5BC6] shrink-0" />
           <div>
             <h3 className="font-bold text-slate-900 leading-tight">
-              Student Fee Discount &amp; 1-Level Management Approval
+              Student Fee Discount — Managers Approval Queue
             </h3>
             <p className="text-[11px] text-slate-500">
               Standard Course Fee:{' '}
               <span className="font-mono font-semibold text-slate-800">
                 {courseInfo.standardFee > 0 ? formatINR(courseInfo.standardFee) : 'Not set'}
               </span>{' '}
-              · Quorum: Any 1 of {activePanel.length} Management Approvers
+              · Routes directly to Managers Approval Queue ({activePanel.length} Managers)
             </p>
           </div>
         </div>
@@ -242,7 +242,7 @@ export const LeadDiscountApprovalCard: React.FC<LeadDiscountApprovalCardProps> =
               <div className="flex items-center gap-1.5 font-bold text-amber-900">
                 <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                 <span>
-                  {pendingRequest.requestCode} — Awaiting 1-of-{pendingRequest.approverNames.length} Management Approval
+                  {pendingRequest.requestCode} — Pending in Managers Approval Queue
                 </span>
               </div>
               <span className="text-[11px] text-amber-800 font-medium">
@@ -277,7 +277,7 @@ export const LeadDiscountApprovalCard: React.FC<LeadDiscountApprovalCardProps> =
 
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 pt-1 border-t border-amber-200/70">
               <Users className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-              <span className="font-semibold text-slate-700">4-Member Panel Notified:</span>
+              <span className="font-semibold text-slate-700">Managers Queue Approvers:</span>
               <span>{pendingRequest.approverNames.join(' · ')}</span>
             </div>
 
@@ -453,6 +453,41 @@ export const LeadDiscountApprovalCard: React.FC<LeadDiscountApprovalCardProps> =
               Cancel
             </button>
           </div>
+
+          {courseInfo.standardFee <= 0 && courses.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-md p-2.5 space-y-1.5">
+              <label htmlFor="discount-inline-course" className="block font-semibold text-amber-900">
+                Link a Course to Calculate Standard Fee *
+              </label>
+              <select
+                id="discount-inline-course"
+                value={lead.Course__c || ''}
+                onChange={e => {
+                  const chosen = courses.find(c => c.id === e.target.value);
+                  if (!chosen) return;
+                  repository.updateRecord(
+                    'Lead',
+                    lead.id,
+                    {
+                      Course__c: chosen.id,
+                      CourseName__c: chosen.Name,
+                      Standard_Course_Fee__c: Number(chosen.Course_Fee__c) || 0,
+                    },
+                    currentUser
+                  );
+                  refreshData();
+                }}
+                className="w-full p-2 bg-white border border-amber-300 rounded text-xs focus:ring-2 focus:ring-[#1E5BC6]"
+              >
+                <option value="">-- Select Course &amp; Standard Fee --</option>
+                {courses.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {c.Name} ({formatINR(Number(c.Course_Fee__c) || 0)})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>

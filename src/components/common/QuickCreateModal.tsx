@@ -63,9 +63,9 @@ export const QuickCreateModal: React.FC<QuickCreateModalProps> = ({
     const initial: Record<string, any> = {};
     schema.fields.forEach(f => {
       if (f.apiName === 'Probability' && objectType === 'Opportunity') {
-        initial[f.apiName] = 20;
+        initial[f.apiName] = 25;
       } else if (f.apiName === 'ExpectedRevenue' && objectType === 'Opportunity') {
-        initial[f.apiName] = 30000;
+        initial[f.apiName] = 37500;
       } else if (f.apiName === 'IsClosed' || f.apiName === 'IsWon' || f.apiName === 'IsConverted' || f.apiName === 'IsHighPriority') {
         initial[f.apiName] = false;
       } else if (f.apiName === 'Loss_Reason__c' || f.apiName === 'Unqualified_Reason__c') {
@@ -202,7 +202,7 @@ export const QuickCreateModal: React.FC<QuickCreateModalProps> = ({
                   Assign using active Lead Assignment Rule
                 </span>
                 <p className="text-[11px] text-slate-600 mt-0.5">
-                  Automatically routes by Source/City/Course or active Counsellor Round-Robin and creates a First-Touch Call Task.
+                  Routes across 2 distributed Counsellor Queues, assigns immediately to the First Available counsellor with a 15-minute grace window, and creates a First-Touch Call Task.
                 </p>
               </div>
             </label>

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canUserDecideDiscountApproval,
   computeDiscountBreakdown,
   createDefaultDiscountApprovalConfig,
   evaluateDiscountDecision,
@@ -156,3 +157,58 @@ test('Email template builders escape HTML and include key discount numbers', () 
   assert.equal(decMail.subject.includes('APPROVED'), true);
   assert.equal(decMail.text.includes('Priya Sundaram'), true);
 });
+
+test('Managers Approval Queue allows any active Admin or Super Admin Manager to approve/reject while blocking Counsellor/Sales Exec', () => {
+  const cfg = createDefaultDiscountApprovalConfig(SEED_USERS);
+  const superAdmin = SEED_USERS.find(u => u.id === 'usr-1')!;
+  const adminMgr = SEED_USERS.find(u => u.id === 'usr-2')!;
+  const adminMgr2 = SEED_USERS.find(u => u.id === 'usr-11')!;
+  const counsellor = SEED_USERS.find(u => u.id === 'usr-3')!;
+  const salesExec = SEED_USERS.find(u => u.id === 'usr-4')!;
+
+  const req: DiscountApprovalRequest = {
+    id: 'dap-mgr-queue-1',
+    requestCode: 'DISC-3003',
+    leadId: SEED_LEADS[0].id,
+    leadName: SEED_LEADS[0].Name,
+    courseId: 'crs-1',
+    courseName: 'PG Program in Data Analytics & AI',
+    standardFee: 185000,
+    discountType: 'Fixed INR',
+    requestedDiscountValue: 10000,
+    discountAmountINR: 10000,
+    discountPercent: 5.41,
+    netPayableFee: 175000,
+    justification: 'Merit scholarship request.',
+    requestedByUserId: salesExec.id,
+    requestedByName: salesExec.Name,
+    requestedByEmail: salesExec.Email,
+    requestedAt: '2026-12-14 11:00:00',
+    approvalLevel: 1,
+    quorumMode: 'ANY_ONE',
+    approverUserIds: cfg.approvers.map(a => a.userId),
+    approverNames: cfg.approvers.map(a => a.name),
+    approverEmails: cfg.approvers.map(a => a.email),
+    status: 'Pending Approval',
+  };
+
+  assert.equal(canUserDecideDiscountApproval(superAdmin, req, cfg), true);
+  assert.equal(canUserDecideDiscountApproval(adminMgr, req, cfg), true);
+  assert.equal(canUserDecideDiscountApproval(adminMgr2, req, cfg), true);
+  assert.equal(canUserDecideDiscountApproval(counsellor, req, cfg), false);
+  assert.equal(canUserDecideDiscountApproval(salesExec, req, cfg), false);
+
+  const rejectRes = evaluateDiscountDecision(
+    req,
+    'Rejected',
+    adminMgr2,
+    'Scholarship cap reached for current batch.',
+    '2026-12-14 11:15:00',
+    cfg
+  );
+  assert.equal(rejectRes.ok, true);
+  assert.equal(rejectRes.updatedRequest?.status, 'Rejected');
+  assert.equal(rejectRes.leadPatch?.Discount_Approval_Status__c, 'Rejected');
+  assert.equal(rejectRes.leadPatch?.Approved_Net_Fee__c, 185000);
+});
+

@@ -115,6 +115,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
 }) => {
   const {
     currentUser,
+    isAuthBypassed,
+    firebaseUser,
     capabilities,
     provisionAndCreateStaffUser,
     sendPasswordReset,
@@ -384,19 +386,22 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
           passwordSetupError: createdRes.passwordSetupError,
           welcomeEmail: createdRes.welcomeEmail,
         });
-        const setupSummary =
-          createdRes.onboardingMode === 'email_setup_link'
-            ? createdRes.passwordSetupEmailSent
-              ? ` Password setup link & welcome email sent to ${createdRes.user.Email}.`
-              : ' Account active; retry password setup link from banner if needed.'
-            : createdRes.welcomeEmail.status === 'Sent'
-            ? ` Welcome email sent to ${createdRes.user.Email}.`
-            : '';
+        const sandboxNotice = isAuthBypassed && (!firebaseUser || firebaseUser.isAnonymous);
+        const setupSummary = sandboxNotice
+          ? ' Available immediately in the top Role Switcher for testing.'
+          : createdRes.onboardingMode === 'email_setup_link'
+          ? createdRes.passwordSetupEmailSent
+            ? ` Password setup link & welcome email sent to ${createdRes.user.Email}.`
+            : ' Account active; retry password setup link from banner if needed.'
+          : createdRes.welcomeEmail.status === 'Sent'
+          ? ` Welcome email sent to ${createdRes.user.Email}.`
+          : '';
         showToast(
-          'Staff Login Provisioned',
+          sandboxNotice ? 'Staff User Created' : 'Staff Login Provisioned',
           `Created ${createdRes.user.Name} (${createdRes.user.UserRoleName}).${setupSummary}`,
-          createdRes.welcomeEmail.status === 'Failed' ||
-            (createdRes.onboardingMode === 'email_setup_link' && !createdRes.passwordSetupEmailSent)
+          !sandboxNotice &&
+            (createdRes.welcomeEmail.status === 'Failed' ||
+              (createdRes.onboardingMode === 'email_setup_link' && !createdRes.passwordSetupEmailSent))
             ? 'warning'
             : 'success'
         );
@@ -1184,21 +1189,24 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                   {createdCredentials.onboardingMode === 'email_setup_link' && (
                     <span
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold border ${
-                        createdCredentials.passwordSetupEmailSent
+                        createdCredentials.passwordSetupEmailSent || (isAuthBypassed && !firebaseUser)
                           ? 'bg-white text-emerald-800 border-emerald-300'
                           : 'bg-amber-50 text-amber-900 border-amber-300'
                       }`}
                     >
                       <KeyRound className="w-3 h-3" />
                       <span>
-                        {createdCredentials.passwordSetupEmailSent
+                        {isAuthBypassed && !firebaseUser
+                          ? 'Auth Bypassed — Ready in Top Role Switcher'
+                          : createdCredentials.passwordSetupEmailSent
                           ? `Set Password Link Sent to ${createdCredentials.user.Email}`
                           : `Password link failed: ${createdCredentials.passwordSetupError || 'Retry below'}`}
                       </span>
                     </span>
                   )}
                   {createdCredentials.onboardingMode === 'email_setup_link' &&
-                    !createdCredentials.passwordSetupEmailSent && (
+                    !createdCredentials.passwordSetupEmailSent &&
+                    !(isAuthBypassed && !firebaseUser) && (
                       <button
                         type="button"
                         disabled={resendingSetupLink}

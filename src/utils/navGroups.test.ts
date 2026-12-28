@@ -69,7 +69,7 @@ test('findActiveNavMatch and getActiveTabDisplayLabel resolve nested group items
   assert.equal(oppMatch.item.key, 'Opportunities');
 
   assert.equal(getActiveTabDisplayLabel(entries, 'Opportunities'), 'Sales · Opportunities');
-  assert.equal(getActiveTabDisplayLabel(entries, 'Approvals'), 'Sales · Discount Approvals');
+  assert.equal(getActiveTabDisplayLabel(entries, 'Approvals'), 'Sales · Managers Approval Queue');
   assert.equal(getActiveTabDisplayLabel(entries, 'Tasks'), 'Tasks & Calendar');
   assert.equal(getActiveTabDisplayLabel(entries, 'Setup'), 'Setup & Administration');
   assert.equal(NAV_GROUP_DEFINITIONS.length, 6);

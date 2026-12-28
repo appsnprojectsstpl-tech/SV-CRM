@@ -275,8 +275,8 @@ export function serializeForCollection(
           priority: safeNumber(raw.priority, 1),
           assignmentMode: safeEnum(
             raw.assignmentMode,
-            ['RoundRobin', 'LeastLoad', 'WeightedCapacity', 'QueueClaiming'],
-            'RoundRobin'
+            ['FirstAvailable', 'RoundRobin', 'LeastLoad', 'WeightedCapacity', 'QueueClaiming'],
+            'FirstAvailable'
           ),
           enforceShiftLimits: Boolean(raw.enforceShiftLimits ?? true),
           claimTimeoutMinutes: safeNumber(raw.claimTimeoutMinutes, 15),
@@ -304,7 +304,7 @@ export function serializeForCollection(
         {
           id,
           firstResponseSlaMinutes: safeNumber(raw.firstResponseSlaMinutes, 15),
-          warmResponseSlaMinutes: safeNumber(raw.warmResponseSlaMinutes, 240),
+          warmResponseSlaMinutes: safeNumber(raw.warmResponseSlaMinutes, 15),
           counsellingSlaHours: safeNumber(raw.counsellingSlaHours, 48),
           demoFollowUpHours: safeNumber(raw.demoFollowUpHours, 24),
           schedulerEnabled: Boolean(raw.schedulerEnabled ?? true),
@@ -630,7 +630,7 @@ export function serializeForCollection(
           ExpectedRevenue: safeNumber(raw.ExpectedRevenue, 0),
           CloseDate: clampString(raw.CloseDate, 40, new Date().toISOString().slice(0, 10)),
           StageName: normalizeLegacyStageToSalesforce(raw.StageName),
-          Probability: safeNumber(raw.Probability, 20),
+          Probability: safeNumber(raw.Probability, 25),
           ForecastCategoryName: raw.ForecastCategoryName ? clampString(raw.ForecastCategoryName, 40) : undefined,
           LeadSource: raw.LeadSource ? normalizeLeadSource(raw.LeadSource) : undefined,
           IsClosed: Boolean(raw.IsClosed ?? false),
@@ -1067,9 +1067,9 @@ const COLLECTION_META: Record<
     securitySummary: 'Self-Get or Admin · Enforces Role, Active & Frozen checks directly in firestore.rules',
   },
   crm_queues: {
-    label: 'Allocation Queues (3 Queues)',
+    label: 'Allocation Queues (2 Queues)',
     group: 'Allocation Queues & SLA',
-    securitySummary: 'Verified User + Owner/Admin · Validated assignment modes & capacity caps',
+    securitySummary: 'Verified User + Owner/Admin · First-Available & 15m grace window validation',
   },
   crm_sla_policy: {
     label: 'SLA Policy Config (15m / 48h)',

@@ -94,6 +94,16 @@ export const GenericObjectPage: React.FC<GenericObjectPageProps> = ({
     setBulkOwnerId('');
   }, [objectKey]);
 
+  useEffect(() => {
+    setSelectedRowIds([]);
+    setBulkStage('');
+    setBulkOwnerId('');
+    setConvertingLead(null);
+    setChangeOwnerRecord(null);
+    setIsImportModalOpen(false);
+    setIsWebToLeadOpen(false);
+  }, [currentUser.id]);
+
   const workflowBlueprint = getObjectWorkflowBlueprint(objectKey);
   const stagesForKanban = workflowBlueprint
     ? workflowBlueprint.stages.map(s => s.stageValue)
@@ -441,7 +451,7 @@ export const GenericObjectPage: React.FC<GenericObjectPageProps> = ({
           <span>
             <strong className="font-bold">Read-Only Access:</strong>{' '}
             {objectKey === 'Opportunity'
-              ? 'Your Counsellor profile can view Opportunity records and Kanban stages, while Admins and Super Admins manage stage progression and batch closing (Closed Won / Closed Lost / On Hold / Next Batch).'
+              ? 'Your Counsellor profile can view Opportunity records and Kanban stages, while Admins and Super Admins manage stage progression and fee closing (Closed Won / Closed Lost).'
               : `Your role (${currentUser.UserRoleName || currentUser.role}) has view-only access to ${schema.labelPlural}.`}
           </span>
         </div>

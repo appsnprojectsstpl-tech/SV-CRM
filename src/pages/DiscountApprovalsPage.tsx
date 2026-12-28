@@ -146,10 +146,10 @@ export const DiscountApprovalsPage: React.FC<DiscountApprovalsPageProps> = ({
           </div>
           <div>
             <h1 className="text-lg font-bold text-slate-900 leading-tight">
-              Lead Discount Approvals
+              Managers Approval Queue — Lead Discount Approvals
             </h1>
             <p className="text-xs text-slate-500">
-              1-Level Parallel Approval · Any 1 of the {activePanel.length} Management approvers approving completes the workflow and sends instant Gmail alerts.
+              All Lead discount requests route directly to the Managers Approval Queue. Any active Manager (Admin / Super Admin) can approve or reject.
             </p>
           </div>
         </div>
@@ -253,7 +253,7 @@ export const DiscountApprovalsPage: React.FC<DiscountApprovalsPageProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
             <Users className="w-4 h-4 text-[#1E5BC6]" />
-            <span>Active Management Approval Panel ({activePanel.length} / 4 Seats · Any 1 Approves)</span>
+            <span>Managers Approval Queue Roster ({activePanel.length} Active Managers · Any 1 Approves)</span>
           </div>
           <span className="text-[11px] text-slate-500">
             Lead conversion gate: {config.blockLeadConversionWhilePending ? 'Paused while Pending' : 'Advisory only'}

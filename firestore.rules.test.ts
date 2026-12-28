@@ -53,4 +53,13 @@ describe('Firestore Security Rules & Blueprint Invariants (Phase 0 / Phase 5)', 
     assert.match(rulesText, /PermissionSetIds\.size\(\) <= 50/);
     assert.match(rulesText, /members\.size\(\) <= 50/);
   });
+
+  it('enforces the 4-stage SV Professionals Opportunity StageName allowlist in both blueprint and rules', () => {
+    const expectedStages = ['Joined Demo', 'Fee Quote & EMI', 'Closed Won', 'Closed Lost'];
+    assert.deepEqual(blueprint.entities.Opportunity.properties.StageName.enum, expectedStages);
+    assert.match(
+      rulesText,
+      /data\.StageName in \['Joined Demo', 'Fee Quote & EMI', 'Closed Won', 'Closed Lost'\]/
+    );
+  });
 });

@@ -123,6 +123,7 @@ function formatCellValue(val: unknown): string {
 export const FirestoreSchemaExplorer: React.FC = () => {
   const {
     currentUser,
+    isAuthBypassed,
     firebaseUser,
     firebaseAuthReady,
     firestoreSnapshots,
@@ -136,6 +137,7 @@ export const FirestoreSchemaExplorer: React.FC = () => {
     exportFullCrmWorkbook,
     refreshFirestoreData,
     loadDummyDataToCloud,
+    connectAnonymousSync,
   } = useCRM();
 
   const [selectedCollection, setSelectedCollection] = useState<FirestoreCollectionName>('crm_leads');
@@ -172,6 +174,8 @@ export const FirestoreSchemaExplorer: React.FC = () => {
       Object.values(firestoreSnapshots).filter(snap => (snap?.count || 0) > 0).length,
     [firestoreSnapshots]
   );
+
+  const hasLiveOrSandboxData = Boolean(firebaseUser) || totalLiveFirestoreDocs > 0;
 
   const filteredCatalogByGroup = useMemo(() => {
     const q = collectionSearch.trim().toLowerCase();
@@ -293,24 +297,44 @@ export const FirestoreSchemaExplorer: React.FC = () => {
                 <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-[#163359] border border-[#274773] text-xs">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                   <span className="font-medium text-white max-w-[180px] truncate">
-                    {firebaseUser.email || firebaseUser.displayName}
+                    {firebaseUser.isAnonymous
+                      ? 'Anonymous Tester'
+                      : firebaseUser.email || firebaseUser.displayName}
                   </span>
-                  {isBootstrappedAdminSignedIn && (
+                  {firebaseUser.isAnonymous ? (
                     <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#00A38C] text-white">
-                      Super Admin
+                      Shared Sync
                     </span>
+                  ) : (
+                    isBootstrappedAdminSignedIn && (
+                      <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#00A38C] text-white">
+                        Super Admin
+                      </span>
+                    )
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void signOutFirebaseUser()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-white/10 hover:bg-rose-600/80 text-white text-xs font-semibold transition-colors"
-                  title="Sign out"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
+                {!firebaseUser.isAnonymous && (
+                  <button
+                    type="button"
+                    onClick={() => void signOutFirebaseUser()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-white/10 hover:bg-rose-600/80 text-white text-xs font-semibold transition-colors"
+                    title="Sign out"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                )}
               </>
+            ) : isAuthBypassed ? (
+              <button
+                type="button"
+                onClick={() => void connectAnonymousSync()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors"
+                title="Optional: Connect live Cloud Firestore sync (requires Anonymous Sign-In enabled in Firebase Console)"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#00A38C]" />
+                <span>Connect Cloud Sync</span>
+              </button>
             ) : null}
           </div>
         </div>
@@ -333,10 +357,12 @@ export const FirestoreSchemaExplorer: React.FC = () => {
                 Live Firestore Docs
               </p>
               <p className="text-lg font-extrabold text-[#1E5BC6] font-mono tabular-nums">
-                {firebaseUser ? totalLiveFirestoreDocs : '—'}{' '}
+                {firebaseUser || hasLiveOrSandboxData ? totalLiveFirestoreDocs : totalSeedDocsReady}{' '}
                 <span className="text-xs font-sans font-semibold text-slate-500">
-                  {firebaseUser
+                  {firebaseUser || hasLiveOrSandboxData
                     ? `across ${populatedCollectionsCount}/${FIRESTORE_SCHEMA_CATALOG.length}`
+                    : isAuthBypassed
+                    ? 'workspace ready'
                     : 'sign in to read'}
                 </span>
               </p>
@@ -616,12 +642,12 @@ export const FirestoreSchemaExplorer: React.FC = () => {
                               : 'bg-slate-100 text-slate-600'
                           }`}
                           title={
-                            firebaseUser
-                              ? `${liveCount ?? 0} live doc(s) in Firestore`
+                            firebaseUser || hasLiveOrSandboxData
+                              ? `${liveCount ?? 0} loaded doc(s)`
                               : `${seedCount} dummy doc(s) ready to load`
                           }
                         >
-                          {firebaseUser ? liveCount ?? 0 : seedCount}
+                          {firebaseUser || hasLiveOrSandboxData ? liveCount ?? 0 : seedCount}
                         </span>
                       </button>
                     );
@@ -683,7 +709,7 @@ export const FirestoreSchemaExplorer: React.FC = () => {
                 >
                   <Table2 className="w-3.5 h-3.5" />
                   <span>
-                    Live Firestore Data ({firebaseUser ? liveDocs.length : 0})
+                    Live Firestore Data ({firebaseUser || hasLiveOrSandboxData ? liveDocs.length : 0})
                   </span>
                 </button>
               </div>
@@ -769,7 +795,7 @@ export const FirestoreSchemaExplorer: React.FC = () => {
           ) : (
             /* TAB 2: LIVE FIRESTORE DATA VIEWER */
             <div className="p-4 space-y-3">
-              {!firebaseUser ? (
+              {!firebaseUser && !hasLiveOrSandboxData ? (
                 <div className="border border-dashed border-slate-300 rounded-lg p-6 text-center space-y-4 bg-slate-50/50">
                   <div className="w-11 h-11 rounded-full bg-blue-50 border border-blue-200 text-[#1E5BC6] flex items-center justify-center mx-auto">
                     <Database className="w-5 h-5" />

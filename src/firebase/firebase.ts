@@ -9,6 +9,7 @@ import {
   createUserWithEmailAndPassword,
   reauthenticateWithCredential,
   sendPasswordResetEmail,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
   updatePassword,
@@ -95,6 +96,15 @@ export async function signInWithEmailPassword(
   password: string
 ): Promise<FirebaseUser> {
   const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return credential.user;
+}
+
+/**
+ * Anonymous Firebase Auth session for shared testing across browsers/devices
+ * while keeping every Firestore read/write backed by a real request.auth.uid.
+ */
+export async function signInAnonymouslyForTesting(): Promise<FirebaseUser> {
+  const credential = await signInAnonymously(auth);
   return credential.user;
 }
 
@@ -187,6 +197,7 @@ export async function signOutFirebase(): Promise<void> {
 let connectionTested = false;
 
 export async function testConnection(): Promise<void> {
+  if (!auth.currentUser) return;
   if (connectionTested) return;
   connectionTested = true;
   try {
@@ -196,8 +207,4 @@ export async function testConnection(): Promise<void> {
       console.error('Please check your Firebase configuration.');
     }
   }
-}
-
-if (typeof window !== 'undefined') {
-  void testConnection();
 }

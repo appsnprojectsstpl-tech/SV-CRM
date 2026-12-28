@@ -319,8 +319,8 @@ export function buildDummyDatasetByCollection(user: FirebaseUser): Record<Firest
       timestamp: nowStr,
       leadId: 'ld-103',
       leadName: 'Tushar Bhalla',
-      queueId: 'queue-3',
-      queueName: 'HR, Marketing & Referral Pool',
+      queueId: 'queue-1',
+      queueName: 'Queue 1 — Analytics, Tech & Marketing',
       breachType: 'CounsellingSLA',
       actionTaken: 'AlertOnly',
       previousOwnerId: 'usr-5',
@@ -603,23 +603,6 @@ export async function fetchAllFirestoreCollections(
     const wave = FIRESTORE_COLLECTIONS_ORDER.slice(i, i + waveSize);
     const snaps = await Promise.all(
       wave.map(async colName => {
-        // Non-admins only read their own crm_auth_directory/{uid} doc via fetchMyAuthDirectoryEntry
-        if (colName === 'crm_auth_directory') {
-          try {
-            const snap = await fetchCollectionDocuments(colName, user, 100);
-            onCollectionLoaded?.(snap);
-            return snap;
-          } catch {
-            const emptySnap: FirestoreCollectionSnapshot = {
-              collectionName: colName,
-              count: 0,
-              docs: [],
-              fetchedAt: new Date().toISOString(),
-            };
-            onCollectionLoaded?.(emptySnap);
-            return emptySnap;
-          }
-        }
         const snap = await fetchCollectionDocuments(colName, user, 100);
         onCollectionLoaded?.(snap);
         return snap;

@@ -6,7 +6,7 @@
 import React from 'react';
 import { ArrowRight, DollarSign, Calendar, User, ChevronRight, Phone } from 'lucide-react';
 import { formatINR, formatCompactINR, formatDate } from '../../utils/formatters';
-import { getObjectWorkflowBlueprint } from '../../metadata/objectWorkflows';
+import { getNextRecommendedObjectStage, getObjectWorkflowBlueprint } from '../../metadata/objectWorkflows';
 
 interface KanbanViewProps {
   objectType: string;
@@ -154,21 +154,24 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
                           <div className="flex items-center gap-1">
                             {isReadOnly ? (
                               <span className="text-[10px] font-medium text-slate-400">View only</span>
-                            ) : (
-                              stages.indexOf(stage) < stages.length - 1 && (
+                            ) : (() => {
+                              const nextStage = getNextRecommendedObjectStage(objectType, stage);
+                              if (!nextStage) return null;
+                              return (
                                 <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    const nextStage = stages[stages.indexOf(stage) + 1];
                                     onMoveStage(item.id, nextStage);
                                   }}
-                                  title={`Advance to ${stages[stages.indexOf(stage) + 1]}`}
+                                  title={`Advance to ${nextStage}`}
+                                  aria-label={`Advance to ${nextStage}`}
                                   className="p-1 rounded bg-slate-100 hover:bg-[#1E5BC6] text-slate-600 hover:text-white transition-colors"
                                 >
                                   <ChevronRight className="w-3.5 h-3.5" />
                                 </button>
-                              )
-                            )}
+                              );
+                            })()}
                           </div>
                         </div>
                       </div>

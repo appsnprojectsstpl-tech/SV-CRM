@@ -71,7 +71,7 @@ export const ObjectWorkflowGuidanceBar: React.FC<ObjectWorkflowGuidanceBarProps>
 
             {objectType === 'Opportunity' && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-[#1E5BC6] text-[11px] font-semibold">
-                Probability: {record.Probability ?? 20}% · Forecast: {record.ForecastCategoryName || 'Pipeline'}
+                Probability: {record.Probability ?? 25}% · Forecast: {record.ForecastCategoryName || 'Pipeline'}
               </span>
             )}
 

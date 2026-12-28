@@ -41,6 +41,9 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
 }) => {
   const {
     currentUser,
+    availableRoleUsers,
+    switchActiveRoleUser,
+    isAuthBypassed,
     capabilities,
     signOutUser,
     exportFullCrmWorkbook,
@@ -123,39 +126,39 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   };
 
   return (
-    <header className="bg-[#0B2545] text-white h-14 px-4 flex items-center justify-between shadow-md relative z-40 border-b border-[#1E3A5F]">
+    <header className="bg-[#0B2545] text-white min-h-14 py-2 md:py-0 md:h-14 px-3 md:px-4 flex flex-wrap md:flex-nowrap items-center justify-between gap-2 shadow-md relative z-40 border-b border-[#1E3A5F]">
       {/* LEFT ZONE: Brand Logo */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         {/* Brand Logo & Title */}
         <button
           type="button"
           onClick={() => onNavigate('Home')}
-          className="flex items-center gap-2.5 cursor-pointer group select-none text-left focus:outline-none focus:ring-2 focus:ring-[#00A38C] rounded"
+          className="flex items-center gap-2 cursor-pointer group select-none text-left focus:outline-none focus:ring-2 focus:ring-[#00A38C] rounded"
         >
-          <div className="w-8 h-8 rounded bg-gradient-to-tr from-[#1E5BC6] to-[#00A38C] flex items-center justify-center font-bold text-white text-base shadow-inner border border-white/20">
+          <div className="w-8 h-8 rounded bg-gradient-to-tr from-[#1E5BC6] to-[#00A38C] flex items-center justify-center font-bold text-white text-base shadow-inner border border-white/20 shrink-0">
             SV
           </div>
-          <div>
+          <div className="whitespace-nowrap">
             <div className="flex items-center gap-1.5">
-              <span className="font-bold tracking-tight text-white text-base group-hover:text-[#00A38C] transition-colors">
+              <span className="font-bold tracking-tight text-white text-sm sm:text-base group-hover:text-[#00A38C] transition-colors">
                 SV CRM
               </span>
               <span className="text-[10px] font-semibold bg-[#1E5BC6] text-white px-1.5 py-0.5 rounded uppercase tracking-wider">
                 PRO
               </span>
             </div>
-            <p className="text-[10px] text-slate-400 leading-tight">SV Professionals India</p>
+            <p className="hidden sm:block text-[10px] text-slate-400 leading-tight">SV Professionals India</p>
           </div>
         </button>
       </div>
 
       {/* CENTER ZONE: Global Search Overlay Trigger */}
-      <div className="flex-1 max-w-xl mx-4">
+      <div className="order-3 w-full md:order-none md:w-auto md:flex-1 md:max-w-xl md:mx-4">
         <button
           type="button"
           onClick={() => setIsGlobalSearchOpen(true)}
           aria-label="Open Global Search"
-          className="w-full bg-[#163359] hover:bg-[#1C3E6C] text-sm text-slate-300 pl-3 pr-2.5 py-1.5 rounded border border-[#274773] flex items-center justify-between gap-2 transition-colors focus:outline-none focus:ring-2 focus:ring-[#00A38C]"
+          className="w-full bg-[#163359] hover:bg-[#1C3E6C] text-xs sm:text-sm text-slate-300 pl-3 pr-2.5 py-1.5 rounded border border-[#274773] flex items-center justify-between gap-2 transition-colors focus:outline-none focus:ring-2 focus:ring-[#00A38C]"
         >
           <span className="flex items-center gap-2 truncate">
             <Search className="w-4 h-4 text-slate-400 shrink-0" />
@@ -171,8 +174,33 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
         </button>
       </div>
 
-      {/* RIGHT ZONE: Quick Create, Notifications, Help, Setup, User Avatar & Role Switcher */}
-      <div className="flex items-center gap-2">
+      {/* RIGHT ZONE: Role Switcher (Testing Mode), Quick Create, Notifications, Help, Setup, User Avatar */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {isAuthBypassed && availableRoleUsers.length > 0 && (
+          <div className="flex items-center gap-1.5 bg-[#163359] border border-[#274773] rounded px-1.5 sm:px-2 py-1">
+            <label
+              htmlFor="header-role-switcher"
+              className="hidden xl:inline text-[10px] font-bold uppercase tracking-wider text-[#00A38C]"
+            >
+              Role
+            </label>
+            <select
+              id="header-role-switcher"
+              data-testid="role-switcher-select"
+              aria-label="Switch Active Role"
+              value={currentUser.id}
+              onChange={e => switchActiveRoleUser(e.target.value)}
+              className="bg-transparent text-white text-[11px] sm:text-xs font-semibold focus:outline-none cursor-pointer pr-0.5 max-w-[96px] sm:max-w-[230px] truncate"
+            >
+              {availableRoleUsers.map(u => (
+                <option key={u.id} value={u.id} className="bg-[#0B2545] text-white">
+                  {u.UserRoleName || u.role} — {u.Name || u.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* Quick Create (+) Dropdown */}
         {capabilities.quickCreateObjects.length > 0 && (
           <div className="relative" ref={quickCreateRef}>
@@ -264,7 +292,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             onClick={() => setIsNotifOpen(!isNotifOpen)}
             title="Notifications"
             aria-label="Notifications"
-            className="p-2 rounded hover:bg-white/10 text-slate-300 hover:text-white transition-colors relative"
+            className="p-1.5 sm:p-2 rounded hover:bg-white/10 text-slate-300 hover:text-white transition-colors relative"
           >
             <Bell className="w-5 h-5" />
             {unreadNotifications.length > 0 && (
@@ -337,7 +365,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
           onClick={() => setIsHelpOpen(true)}
           title="Help & Shortcuts"
           aria-label="Help & Shortcuts"
-          className="p-2 rounded hover:bg-white/10 text-slate-300 hover:text-white transition-colors"
+          className="hidden sm:inline-flex p-2 rounded hover:bg-white/10 text-slate-300 hover:text-white transition-colors"
         >
           <HelpCircle className="w-5 h-5" />
         </button>
@@ -348,14 +376,14 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             onClick={() => onNavigate('Setup')}
             title="Setup & CRM Administration"
             aria-label="Setup & CRM Administration"
-            className="p-2 rounded hover:bg-white/10 text-slate-300 hover:text-white transition-colors"
+            className="p-1.5 sm:p-2 rounded hover:bg-white/10 text-slate-300 hover:text-white transition-colors"
           >
-            <Settings className="w-5 h-5" />
+            <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
         )}
 
         {/* Signed-in User Account Menu */}
-        <div className="relative ml-1 border-l border-white/10 pl-3" ref={userMenuRef}>
+        <div className="relative ml-0.5 pl-1.5 sm:ml-1 sm:pl-3 border-l border-white/10" ref={userMenuRef}>
           <button
             type="button"
             onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
@@ -419,17 +447,19 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                   <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>Export Full CRM Backup (.xlsx)</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsUserMenuOpen(false);
-                    onOpenChangePassword();
-                  }}
-                  className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 font-medium"
-                >
-                  <KeyRound className="w-4 h-4 text-[#1E5BC6] shrink-0" />
-                  <span>Change Password</span>
-                </button>
+                {!isAuthBypassed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUserMenuOpen(false);
+                      onOpenChangePassword();
+                    }}
+                    className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 font-medium"
+                  >
+                    <KeyRound className="w-4 h-4 text-[#1E5BC6] shrink-0" />
+                    <span>Change Password</span>
+                  </button>
+                )}
                 {capabilities.canManageUsers && (
                   <button
                     type="button"
@@ -462,7 +492,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
                   className="w-full text-left px-3.5 py-2 text-xs text-rose-700 hover:bg-rose-50 flex items-center gap-2.5 font-semibold"
                 >
                   <LogOut className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>Sign Out</span>
+                  <span>{isAuthBypassed ? 'Switch Back to Super Admin' : 'Sign Out'}</span>
                 </button>
               </div>
             </div>

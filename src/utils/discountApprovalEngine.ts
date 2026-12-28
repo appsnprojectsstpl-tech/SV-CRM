@@ -212,13 +212,14 @@ export function canUserDecideDiscountApproval(
   config?: DiscountApprovalConfig
 ): boolean {
   if (actor.IsFrozen || actor.IsActive === false) return false;
+  const role = (actor.UserRoleName || actor.role || '').trim();
+  if (role === 'Super Admin' || role === 'Admin') return true;
   if (request.approverUserIds.includes(actor.id)) return true;
   if (config) {
     const inActiveConfig = getActiveApprovers(config).some(a => a.userId === actor.id);
     if (inActiveConfig) return true;
   }
-  const role = (actor.UserRoleName || actor.role || '').trim();
-  return role === 'Super Admin';
+  return false;
 }
 
 export function isApprovalRequestPendingForUser(
@@ -230,7 +231,7 @@ export function isApprovalRequestPendingForUser(
 }
 
 /**
- * Evaluates a single-level 1-of-4 Management approval decision.
+ * Evaluates a single-level Managers Approval Queue decision.
  * First valid manager decision completes the workflow immediately; subsequent clicks are rejected cleanly.
  */
 export function evaluateDiscountDecision(
@@ -244,7 +245,7 @@ export function evaluateDiscountDecision(
   if (!canUserDecideDiscountApproval(actor, request, config)) {
     return {
       ok: false,
-      error: `${actor.Name || actor.name} is not in the 4-member Management approval panel for this request.`,
+      error: `${actor.Name || actor.name} is not a Manager in the Managers Approval Queue.`,
     };
   }
 

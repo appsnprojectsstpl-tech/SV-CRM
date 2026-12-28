@@ -29,6 +29,8 @@ import { AllocationQueuesSLAPage } from './components/queues/AllocationQueuesSLA
 import { FirestoreSchemaExplorer } from './components/firebase/FirestoreSchemaExplorer';
 import { FirebaseErrorBoundary } from './components/common/FirebaseErrorBoundary';
 import { DiscountApprovalsPage } from './pages/DiscountApprovalsPage';
+import { AssistantDrawer } from './components/assistant/AssistantDrawer';
+import { AssistantWorkspacePage } from './components/assistant/AssistantWorkspacePage';
 
 const TAB_TO_OBJECT_KEY: Record<string, string> = {
   Leads: 'Lead',
@@ -74,11 +76,18 @@ const MainShell: React.FC = () => {
   // Quick Create & Self-Service Password Modals
   const [quickCreateObjectType, setQuickCreateObjectType] = useState<string | null>(null);
   const [isChangePasswordModalOpen, setIsChangePasswordModalOpen] = useState(false);
+  const [isAssistantDrawerOpen, setIsAssistantDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (activeTab === 'Assistant') {
+      setIsAssistantDrawerOpen(false);
+    }
+  }, [activeTab]);
 
   // Clear or redirect unauthorized view whenever role/user changes
   useEffect(() => {
     if (authStatus !== 'authenticated') return;
-    if (activeTab !== 'Home' && !capabilities.canViewModule(activeTab)) {
+    if (activeTab !== 'Home' && activeTab !== 'Assistant' && !capabilities.canViewModule(activeTab)) {
       setCurrentRecordInfo(null);
       setActiveTab('Home');
       return;
@@ -125,7 +134,7 @@ const MainShell: React.FC = () => {
   }
 
   const isAuthorizedForTab = (tabKey: string) =>
-    tabKey === 'Home' || capabilities.canViewModule(tabKey);
+    tabKey === 'Home' || tabKey === 'Assistant' || capabilities.canViewModule(tabKey);
 
   const handleNavigate = (tabKey: string, recordId?: string) => {
     if (!isAuthorizedForTab(tabKey)) {
@@ -272,12 +281,26 @@ const MainShell: React.FC = () => {
             {activeTab === 'Firestore' && <FirestoreSchemaExplorer />}
 
             {activeTab === 'Setup' && <SetupTree />}
+
+            {activeTab === 'Assistant' && <AssistantWorkspacePage onNavigate={handleNavigate} />}
           </>
         )}
       </main>
 
+      {/* FLOATING AI COPILOT DRAWER */}
+      <AssistantDrawer
+        isOpen={isAssistantDrawerOpen}
+        onClose={() => setIsAssistantDrawerOpen(false)}
+        onOpenFullWorkspace={() => handleNavigate('Assistant')}
+        onOpenRecord={(objectType, recordId) => handleNavigateToRecord(objectType, recordId)}
+      />
+
       {/* BOTTOM UTILITY BAR */}
-      <UtilityBar onNavigate={handleNavigate} />
+      <UtilityBar
+        onNavigate={handleNavigate}
+        isAssistantOpen={isAssistantDrawerOpen}
+        onToggleAssistant={() => setIsAssistantDrawerOpen(prev => !prev)}
+      />
 
       {/* QUICK CREATE MODAL */}
       {quickCreateObjectType && (

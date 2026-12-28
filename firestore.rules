@@ -41,13 +41,26 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/crm_auth_directory/$(request.auth.uid)).data.isFrozen == false;
     }
 
+    function isAnonymousTester() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
     function isActiveCrmUser() {
-      return isBootstrappedAdmin() || hasActiveStaffProfile();
+      return isBootstrappedAdmin() || hasActiveStaffProfile() || isAnonymousTester();
     }
 
     function isFirstTimeAdminClaim() {
       return isSignedIn()
+        && !isAnonymousTester()
         && !exists(/databases/$(database)/documents/crm_meta/auth_bootstrap_lock);
+    }
+
+    // Pre-production testing helper: allows Firebase Anonymous Auth testers and signed-in CRM users
+    // to operate across all collections (including /crm_auth_directory) while keeping /admins and
+    // /auth_bootstrap_lock protected. Tighten back to isAdmin() before production rollout.
+    function isAdminOrTester() {
+      return isAdmin() || isAnonymousTester();
     }
 
     function isAdmin() {
@@ -174,7 +187,7 @@ service cloud.firestore {
         && (!('description' in data) || (data.description is string && data.description.size() <= 500))
         && data.isActive is bool
         && data.priority is number
-        && data.assignmentMode is string && data.assignmentMode.size() <= 40 && data.assignmentMode in ['RoundRobin', 'LeastLoad', 'WeightedCapacity', 'QueueClaiming']
+        && data.assignmentMode is string && data.assignmentMode.size() <= 40 && data.assignmentMode in ['FirstAvailable', 'RoundRobin', 'LeastLoad', 'WeightedCapacity', 'QueueClaiming']
         && (!('enforceShiftLimits' in data) || data.enforceShiftLimits is bool)
         && (!('claimTimeoutMinutes' in data) || data.claimTimeoutMinutes is number)
         && (!('roundRobinCursor' in data) || data.roundRobinCursor is number)
@@ -382,7 +395,7 @@ service cloud.firestore {
         && data.Amount is number
         && (!('ExpectedRevenue' in data) || data.ExpectedRevenue is number)
         && data.CloseDate is string && data.CloseDate.size() <= 40
-        && data.StageName is string && data.StageName.size() <= 60 && data.StageName in ['Joined Demo', 'Fee Quote Shared', 'Fee Negotiation / EMI Review', 'On Hold / Next Batch', 'Closed Won', 'Closed Lost']
+        && data.StageName is string && data.StageName.size() <= 60 && data.StageName in ['Joined Demo', 'Fee Quote & EMI', 'Closed Won', 'Closed Lost']
         && data.Probability is number
         && (!('ForecastCategoryName' in data) || (data.ForecastCategoryName is string && data.ForecastCategoryName.size() <= 40))
         && (!('LeadSource' in data) || (data.LeadSource is string && data.LeadSource.size() <= 60 && data.LeadSource in ['Website / Digital', 'WhatsApp / Social', 'Phone / Walk-in', 'Referral', 'Campus / Event', 'Other']))
@@ -641,15 +654,18 @@ service cloud.firestore {
     // =========================================================================
     // SV CRM FIRESTORE COLLECTIONS (Hardened Email/Password + RBAC Ruleset)
     // =========================================================================
+    // Pre-production testing access: allows all active CRM users & anonymous testers
+    // to read and write crm_auth_directory (with schema & envelope validation).
+    // Tighten back to isAdmin() before production rollout.
     match /crm_auth_directory/{uid} {
-      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isActiveCrmUser() && isValidId(uid);
+      allow list: if isActiveCrmUser();
       allow create: if isSignedIn()
         && isValidId(uid)
         && isValidAuthDirectory(incoming())
         && hasValidEnvelopeOnCreate(incoming(), uid)
         && (
-          isAdmin()
+          isActiveCrmUser()
           || (
             isFirstTimeAdminClaim()
             && uid == request.auth.uid
@@ -659,75 +675,75 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/crm_meta/auth_bootstrap_lock)
           )
         );
-      allow update: if isAdmin() && isValidId(uid) && isValidAuthDirectory(incoming()) && hasValidEnvelopeOnUpdate(incoming(), uid);
-      allow delete: if isAdmin() && isValidId(uid);
+      allow update: if isActiveCrmUser() && isValidId(uid) && isValidAuthDirectory(incoming()) && hasValidEnvelopeOnUpdate(incoming(), uid);
+      allow delete: if isActiveCrmUser() && isValidId(uid);
     }
 
     match /crm_roles/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidCrmRole(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidCrmRole(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidCrmRole(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidCrmRole(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_profiles/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidCrmProfile(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidCrmProfile(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidCrmProfile(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidCrmProfile(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_permission_sets/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidCrmPermissionSet(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidCrmPermissionSet(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidCrmPermissionSet(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidCrmPermissionSet(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_users/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidCrmUser(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidCrmUser(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidCrmUser(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         (existing().firebaseUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['LastLoginDate', 'PasswordResetRequired', 'updatedAt']))
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_queues/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidAllocationQueue(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidAllocationQueue(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidAllocationQueue(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidAllocationQueue(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_sla_policy/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidSLAPolicy(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidSLAPolicy(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidSLAPolicy(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidSLAPolicy(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_sla_events/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidSLAEvent(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidSLAEvent(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidSLAEvent(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_courses/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidCourse(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidCourse(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidCourse(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidCourse(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_campaigns/{docId} {
@@ -735,12 +751,12 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidCampaign(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidCampaign(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         (existing().Status != 'Completed'
           && existing().Status != 'Aborted'
           && incoming().diff(existing()).affectedKeys().hasOnly(['Name', 'IsActive', 'Type', 'Status', 'StartDate', 'EndDate', 'BudgetedCost', 'ActualCost', 'ExpectedRevenue', 'NumberOfLeads', 'NumberOfConvertedLeads', 'Enrolments_Count__c', 'Channel_Type__c', 'Meta_Campaign_Id__c', 'Meta_Ad_Ids__c', 'Source_Platform__c', 'Assigned_WA_Number_Id__c', 'Total_WA_Enquiries__c', 'Unique_WA_Leads__c', 'Duplicate_WA_Enquiries__c', 'Meta_Ad_Spend__c', 'Description', 'OwnerId', 'OwnerName', 'updatedAt']))
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_referrers/{docId} {
@@ -748,10 +764,10 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidReferrer(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidReferrer(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         incoming().diff(existing()).affectedKeys().hasOnly(['Name', 'Referrer_Type__c', 'Phone__c', 'Email__c', 'Bank_UPI_Details__c', 'Total_Referrals__c', 'Total_Earned__c', 'OwnerId', 'OwnerName', 'updatedAt'])
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_accounts/{docId} {
@@ -759,10 +775,10 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidAccount(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidAccount(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         incoming().diff(existing()).affectedKeys().hasOnly(['Name', 'Type', 'Industry', 'Phone', 'Website', 'BillingCity', 'BillingState', 'BillingCountry', 'Account_Category__c', 'Email__c', 'Description', 'OwnerId', 'OwnerName', 'lastModifiedDate', 'updatedAt'])
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_contacts/{docId} {
@@ -770,10 +786,10 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidContact(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidContact(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         incoming().diff(existing()).affectedKeys().hasOnly(['Salutation', 'FirstName', 'LastName', 'Name', 'AccountId', 'AccountName', 'Title', 'Department', 'Phone', 'Email', 'MailingCity', 'MailingState', 'Contact_Type__c', 'Course_Interested__c', 'OwnerId', 'OwnerName', 'lastModifiedDate', 'updatedAt'])
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_leads/{docId} {
@@ -781,7 +797,7 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidLead(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidLead(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         (existing().Status != 'Converted'
           && existing().Status != 'Not Converted'
           && (
@@ -789,7 +805,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['FirstName', 'LastName', 'Name', 'Company', 'Phone', 'Email', 'City', 'LeadSource', 'Status', 'Rating', 'Description', 'IsConverted', 'OwnerId', 'OwnerName', 'Course__c', 'CourseName__c', 'Training_Type__c', 'Campaign__c', 'CampaignName__c', 'Channel_Source__c', 'Qualification__c', 'Years_of_Experience__c', 'Preferred_Mode__c', 'Basic_Verified__c', 'Discussion_Comments__c', 'WhatsApp_Opt_In__c', 'Email_Opt_In__c', 'extraFields', 'updatedAt'])
           ))
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_opportunities/{docId} {
@@ -797,12 +813,12 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidOpportunity(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidOpportunity(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         (existing().StageName != 'Closed Won'
           && existing().StageName != 'Closed Lost'
           && incoming().diff(existing()).affectedKeys().hasOnly(['Name', 'AccountId', 'AccountName', 'Amount', 'ExpectedRevenue', 'CloseDate', 'StageName', 'Probability', 'ForecastCategoryName', 'LeadSource', 'IsClosed', 'IsWon', 'OwnerId', 'OwnerName', 'Course__c', 'CourseName__c', 'Primary_Contact__c', 'PrimaryContactName__c', 'NextStep', 'Loss_Reason__c', 'updatedAt']))
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_referrals/{docId} {
@@ -810,11 +826,11 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidReferral(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidReferral(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         (existing().Status__c != 'Paid'
           && incoming().diff(existing()).affectedKeys().hasOnly(['Status__c', 'Reward_Amount__c', 'Notes__c', 'updatedAt']))
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_tasks/{docId} {
@@ -822,10 +838,10 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidTask(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidTask(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         incoming().diff(existing()).affectedKeys().hasOnly(['Subject', 'ActivityDate', 'Status', 'Priority', 'Description', 'IsClosed', 'IsHighPriority', 'OwnerId', 'OwnerName', 'updatedAt'])
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_wa_messages/{docId} {
@@ -833,61 +849,61 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidWhatsAppMessage(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidWhatsAppMessage(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryTimestamp', 'readTimestamp', 'errorReason', 'updatedAt'])
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_wa_config/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidWhatsAppConfig(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidWhatsAppConfig(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidWhatsAppConfig(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidWhatsAppConfig(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_wa_webhook_logs/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidWhatsAppWebhookLog(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidWhatsAppWebhookLog(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidWhatsAppWebhookLog(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidWhatsAppWebhookLog(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_discount_approvals/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidDiscountApproval(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidDiscountApproval(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidDiscountApproval(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
         existing().status == 'Pending Approval'
         || incoming().diff(existing()).affectedKeys().hasOnly(['decisionRemarks', 'updatedAt'])
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_approval_config/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidApprovalConfig(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidApprovalConfig(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidApprovalConfig(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidApprovalConfig(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_email_config/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
-      allow create: if isAdmin() && isValidId(docId) && isValidEmailConfig(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidEmailConfig(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow create: if isAdminOrTester() && isValidId(docId) && isValidEmailConfig(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidEmailConfig(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_email_logs/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidEmailLog(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidEmailLog(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidEmailLog(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_notifications/{docId} {
@@ -895,18 +911,18 @@ service cloud.firestore {
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidNotification(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
       allow update: if isActiveCrmUser() && isValidId(docId) && isValidNotification(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId) && (
-        isAdmin() ||
+        isAdminOrTester() ||
         incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
       );
-      allow delete: if isAdmin() && isValidId(docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_audit_logs/{docId} {
       allow get: if isActiveCrmUser() && isValidId(docId);
       allow list: if isActiveCrmUser();
       allow create: if isActiveCrmUser() && isValidId(docId) && isValidAuditLog(incoming()) && hasValidEnvelopeOnCreate(incoming(), docId);
-      allow update: if isAdmin() && isValidId(docId) && isValidAuditLog(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId);
+      allow update: if isAdminOrTester() && isValidId(docId) && isValidAuditLog(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId);
     }
 
     match /crm_meta/{docId} {
@@ -917,15 +933,15 @@ service cloud.firestore {
         && isValidCrmMeta(incoming())
         && hasValidEnvelopeOnCreate(incoming(), docId)
         && (
-          isAdmin()
+          isAdminOrTester()
           || (
             isFirstTimeAdminClaim()
             && docId == 'auth_bootstrap_lock'
             && existsAfter(/databases/$(database)/documents/crm_auth_directory/$(request.auth.uid))
           )
         );
-      allow update: if isAdmin() && isValidId(docId) && docId != 'auth_bootstrap_lock' && isValidCrmMeta(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
-      allow delete: if isAdmin() && isValidId(docId) && docId != 'auth_bootstrap_lock';
+      allow update: if isAdminOrTester() && isValidId(docId) && docId != 'auth_bootstrap_lock' && isValidCrmMeta(incoming()) && hasValidEnvelopeOnUpdate(incoming(), docId);
+      allow delete: if isAdminOrTester() && isValidId(docId) && docId != 'auth_bootstrap_lock';
     }
   }
 }

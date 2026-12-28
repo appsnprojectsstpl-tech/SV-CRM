@@ -131,10 +131,9 @@ export const DataTable: React.FC<DataTableProps> = ({
       } else if (
         val === 'Warm' ||
         val === 'Counselling In Progress' ||
-        val === 'On Hold / Next Batch' ||
         val === 'Planned' ||
         val === 'Counselling Scheduled' ||
-        val === 'Fee Negotiation / EMI Review' ||
+        val === 'Fee Quote & EMI' ||
         val === 'Commit'
       ) {
         badgeColor = 'bg-amber-50 text-amber-700 border border-amber-200';
@@ -157,7 +156,7 @@ export const DataTable: React.FC<DataTableProps> = ({
         val === 'Pipeline'
       ) {
         badgeColor = 'bg-blue-50 text-blue-700 border border-blue-200';
-      } else if (val === 'Fee Quote Shared' || val === 'Best Case') {
+      } else if (val === 'Best Case') {
         badgeColor = 'bg-sky-50 text-sky-700 border border-sky-200';
       }
 

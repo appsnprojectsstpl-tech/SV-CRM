@@ -446,11 +446,20 @@ class DataRepository {
         } else {
           parsed.users = [...SEED_USERS];
         }
-        if (!Array.isArray(parsed.allocationQueues) || parsed.allocationQueues.length < 3) {
+        const hasLegacyThreeQueues =
+          !Array.isArray(parsed.allocationQueues) ||
+          parsed.allocationQueues.length !== 2 ||
+          parsed.allocationQueues.some((q: any) => q.id === 'queue-3');
+        if (hasLegacyThreeQueues) {
           parsed.allocationQueues = createDefaultAllocationQueues();
         }
         if (!parsed.slaPolicy || typeof parsed.slaPolicy.firstResponseSlaMinutes !== 'number') {
           parsed.slaPolicy = createDefaultSLAPolicy();
+        } else if (parsed.slaPolicy.warmResponseSlaMinutes === 240) {
+          parsed.slaPolicy = {
+            ...parsed.slaPolicy,
+            warmResponseSlaMinutes: 15,
+          };
         }
         if (!Array.isArray(parsed.slaEventLogs)) {
           parsed.slaEventLogs = [];
@@ -497,7 +506,9 @@ class DataRepository {
           !Array.isArray(parsed.leadFlowConfig.assignmentRules) ||
           parsed.leadFlowConfig.assignmentRules.some(
             (r: LeadAssignmentRuleEntry) =>
-              (r.id === 'lar-1' || r.id === 'lar-2' || r.id === 'lar-3') && r.strategy === 'SpecificUser'
+              r.queueId === 'queue-3' ||
+              r.id === 'lar-5' ||
+              ((r.id === 'lar-1' || r.id === 'lar-2' || r.id === 'lar-3') && r.strategy === 'SpecificUser')
           )
         ) {
           parsed.leadFlowConfig = createDefaultLeadFlowConfig();
@@ -1197,11 +1208,13 @@ class DataRepository {
     const contacts = storeRef?.contacts || this.store?.contacts || [];
     const referrers = storeRef?.referrers || this.store?.referrers || [];
 
-    const stageName = normalizeLegacyStageToSalesforce(raw.StageName || raw.stage);
+    const rawStage = raw.StageName || raw.stage;
+    const stageName = normalizeLegacyStageToSalesforce(rawStage);
+    const wasLegacyStageMigrated = Boolean(rawStage && rawStage !== stageName);
     const isLegacy = !raw.StageName || raw.expectedFee !== undefined || raw.name !== undefined;
     const computed = computeSalesforceOpportunityFields(
-      { ...raw, StageName: stageName },
-      isLegacy && raw.Probability === undefined
+      raw,
+      wasLegacyStageMigrated || (isLegacy && raw.Probability === undefined)
     );
 
     const accountId = raw.AccountId || raw.accountId || accounts[0]?.id || '';
@@ -1250,7 +1263,7 @@ class DataRepository {
       ExpectedRevenue: computed.ExpectedRevenue ?? 0,
       CloseDate: raw.CloseDate || raw.closeDate || new Date().toISOString().substring(0, 10),
       StageName: computed.StageName || 'Joined Demo',
-      Probability: computed.Probability ?? 20,
+      Probability: computed.Probability ?? 25,
       ForecastCategoryName: computed.ForecastCategoryName || 'Pipeline',
       LeadSource: mapLeadSourceToSalesforceOpportunity(raw.LeadSource),
       NextStep: raw.NextStep,
@@ -1725,12 +1738,17 @@ class DataRepository {
           fullRecord.NextStep = getOpportunityStageDefaultNextStep(fullRecord.StageName || 'Joined Demo');
         }
         this.store.opportunities.unshift(fullRecord);
+        const isFeeQuoteStage = fullRecord.StageName === 'Fee Quote & EMI';
+        const oppDue = new Date();
+        if (isFeeQuoteStage) oppDue.setDate(oppDue.getDate() + 1);
         const oppTask: Task = {
           id: 'tsk-' + Date.now().toString(36) + '-opp',
-          Subject: `Opportunity Post-Demo Follow-Up & Fee Quote: ${fullRecord.Name}`,
-          ActivityDate: todayDate,
+          Subject: isFeeQuoteStage
+            ? `Collect Registration Fee & Finalize Batch Seat: ${fullRecord.Name}`
+            : `Opportunity Post-Demo Alignment & Fee Quote: ${fullRecord.Name}`,
+          ActivityDate: oppDue.toISOString().substring(0, 10),
           Status: 'Not Started',
-          Priority: 'Normal',
+          Priority: isFeeQuoteStage ? 'High' : 'Normal',
           TaskSubtype: 'Call',
           WhatId: newId,
           WhatName: fullRecord.Name,
@@ -1738,7 +1756,7 @@ class DataRepository {
           OwnerName: fullRecord.OwnerName,
           Description: `Auto-created by Opportunity Workflow (${fullRecord.StageName}).`,
           IsClosed: false,
-          IsHighPriority: false,
+          IsHighPriority: isFeeQuoteStage,
           Activity_Channel__c: 'Call',
           Related_Object_Type__c: 'Opportunity',
           Related_Record_Id__c: newId,
@@ -1966,26 +1984,23 @@ class DataRepository {
         }
         const todayDate = nowStr.substring(0, 10);
 
-        if (opp.StageName === 'Fee Quote Shared' || opp.StageName === 'Fee Negotiation / EMI Review') {
+        if (opp.StageName === 'Fee Quote & EMI') {
           const due = new Date();
-          due.setDate(due.getDate() + (opp.StageName === 'Fee Negotiation / EMI Review' ? 1 : 2));
+          due.setDate(due.getDate() + 1);
           const stageTask: Task = {
             id: 'tsk-' + Date.now().toString(36) + '-opst',
-            Subject:
-              opp.StageName === 'Fee Quote Shared'
-                ? `Follow up on Admission Offer & Fee Quote: ${opp.Name}`
-                : `Collect Registration Fee & Seat Confirmation: ${opp.Name}`,
+            Subject: `Collect Registration Fee & Finalize Batch Seat: ${opp.Name}`,
             ActivityDate: due.toISOString().substring(0, 10),
             Status: 'Not Started',
-            Priority: opp.StageName === 'Fee Negotiation / EMI Review' ? 'High' : 'Normal',
+            Priority: 'High',
             TaskSubtype: 'Call',
             WhatId: opp.id,
             WhatName: opp.Name,
             OwnerId: opp.OwnerId,
             OwnerName: opp.OwnerName,
-            Description: `Auto-created by Opportunity Workflow on entering ${opp.StageName}.`,
+            Description: `Auto-created by Opportunity Workflow on entering ${opp.StageName}. Share fee quote / EMI plan and collect registration payment.`,
             IsClosed: false,
-            IsHighPriority: opp.StageName === 'Fee Negotiation / EMI Review',
+            IsHighPriority: true,
             Activity_Channel__c: 'Call',
             Related_Object_Type__c: 'Opportunity',
             Related_Record_Id__c: opp.id,
@@ -2297,13 +2312,13 @@ class DataRepository {
         AccountId: targetAccountId || this.store.accounts[0]?.id || '',
         AccountName: targetAccountName || this.store.accounts[0]?.Name || '',
         Amount: oppAmount,
-        ExpectedRevenue: computed.ExpectedRevenue ?? Math.round(oppAmount * 0.2),
+        ExpectedRevenue: computed.ExpectedRevenue ?? Math.round(oppAmount * 0.25),
         CloseDate: closeDate || todayDate,
         StageName: 'Joined Demo',
-        Probability: computed.Probability ?? 20,
+        Probability: computed.Probability ?? 25,
         ForecastCategoryName: computed.ForecastCategoryName ?? 'Pipeline',
         LeadSource: mapLeadSourceToSalesforceOpportunity(lead.LeadSource || lead.Channel_Source__c),
-        NextStep: 'Share Official Admission Offer & Fee Quote',
+        NextStep: getOpportunityStageDefaultNextStep('Joined Demo'),
         CampaignId: lead.Campaign__c,
         CampaignName: lead.CampaignName__c,
         IsClosed: false,
@@ -2333,7 +2348,7 @@ class DataRepository {
           id: 'notif-' + Date.now().toString(36) + '-ho',
           userId: oppHandoff.ownerId,
           title: 'Demo Joined — Opportunity Assigned',
-          message: `${newOpp.Name} joined Demo & was converted by ${currentUser.Name || currentUser.name}. Assigned to you for batch closing (Closed Won / Closed Lost / On Hold / Next Batch).`,
+          message: `${newOpp.Name} joined Demo & was converted by ${currentUser.Name || currentUser.name}. Assigned to you for fee quote & batch closing (Closed Won / Closed Lost).`,
           type: 'warning',
           read: false,
           createdDate: nowStr,
@@ -4174,7 +4189,16 @@ class DataRepository {
   public resetAllocationQueues(actor: User): AllocationQueue[] {
     this.assertCapability(actor, c => c.canManageQueuesSLA, 'reset Lead Allocation Queues');
     this.store.allocationQueues = createDefaultAllocationQueues();
-    this.logAudit(actor.id, actor.name, 'AllocationQueue', 'all', 'UPDATE', 'Reset', '', '3 Default Queues');
+    this.logAudit(
+      actor.id,
+      actor.name,
+      'AllocationQueue',
+      'all',
+      'UPDATE',
+      'Reset',
+      '',
+      '2 Default Queues (FirstAvailable · 15m Grace)'
+    );
     this.saveStore();
     return this.store.allocationQueues;
   }
@@ -4392,6 +4416,68 @@ class DataRepository {
 
     this.saveStore();
     return sweep;
+  }
+
+  /**
+   * Simulates the 15-minute grace period elapsing for an active New Enquiry Lead
+   * (or the first active New Enquiry Lead if leadId is omitted) and executes the SLA scheduler sweep
+   * to reassign it to the next available counsellor in its queue.
+   */
+  public simulateLeadGracePeriodElapsed(
+    leadId?: string,
+    minutesElapsed = 16,
+    actor?: User
+  ): {
+    simulated: boolean;
+    leadId?: string;
+    leadName?: string;
+    queueName?: string;
+    previousOwnerName?: string;
+    newOwnerId?: string;
+    newOwnerName?: string;
+    reassignedCount: number;
+    escalatedCount: number;
+  } {
+    const targetLead = leadId
+      ? this.store.leads.find(l => l.id === leadId && !l.IsConverted && l.Status === 'New Enquiry')
+      : this.store.leads.find(
+          l =>
+            !l.IsConverted &&
+            l.Status === 'New Enquiry' &&
+            l.Queue_Status__c !== 'Escalated (SLA)' &&
+            String(l.OwnerId || '').startsWith('usr-')
+        );
+
+    if (!targetLead) {
+      return { simulated: false, reassignedCount: 0, escalatedCount: 0 };
+    }
+
+    const prevOwnerName = targetLead.OwnerName || targetLead.OwnerId;
+    const queueName = targetLead.Allocation_Queue_Name__c || 'Allocation Queue';
+    const rewindDate = new Date(Date.now() - Math.max(15, minutesElapsed) * 60_000);
+    const rewindStr = rewindDate.toISOString().replace('T', ' ').substring(0, 19);
+    const dueDate = new Date(rewindDate.getTime() + this.getSLAPolicy().firstResponseSlaMinutes * 60_000);
+    const dueStr = dueDate.toISOString().replace('T', ' ').substring(0, 19);
+
+    targetLead.Assigned_At__c = rewindStr;
+    targetLead.First_Response_Due_At__c = dueStr;
+    targetLead.Last_Activity_Date__c = rewindStr;
+    targetLead.SLA_Status__c = 'Breached - 15m';
+
+    const sweep = this.runBackgroundSLAScheduler(actor);
+    const updatedLead = this.store.leads.find(l => l.id === targetLead.id) || targetLead;
+
+    return {
+      simulated: true,
+      leadId: updatedLead.id,
+      leadName: updatedLead.Name,
+      queueName: updatedLead.Allocation_Queue_Name__c || queueName,
+      previousOwnerName: prevOwnerName,
+      newOwnerId: updatedLead.OwnerId,
+      newOwnerName: updatedLead.OwnerName,
+      reassignedCount: sweep.reassignedCount,
+      escalatedCount: sweep.escalatedCount,
+    };
   }
 
   public logLeadEngagementAndAutoAdvance(
@@ -4928,17 +5014,26 @@ class DataRepository {
     lead.lastModifiedBy = actorName;
     lead.lastModifiedDate = nowStr;
 
-    // Notify all 4 Management approvers in-app
-    activePanel.forEach(seat => {
+    // Notify all active Managers in the Managers Approval Queue (Admin & Super Admin + configured seats)
+    const managerQueueRecipients = new Map<string, string>();
+    activePanel.forEach(seat => managerQueueRecipients.set(seat.userId, seat.name));
+    this.store.users.forEach(u => {
+      const r = (u.UserRoleName || u.role || '').trim();
+      if ((r === 'Admin' || r === 'Super Admin') && u.IsActive !== false && !u.IsFrozen) {
+        managerQueueRecipients.set(u.id, u.Name || u.name);
+      }
+    });
+
+    managerQueueRecipients.forEach((_mgrName, mgrUserId) => {
       const notif: Notification = {
-        id: 'notif-' + Date.now().toString(36) + '-' + seat.userId,
-        userId: seat.userId,
-        title: `Discount Approval Needed (${request.requestCode})`,
-        message: `${actorName} requested ₹${breakdown.discountAmountINR.toLocaleString('en-IN')} (${breakdown.discountPercent}%) discount for ${lead.Name} (${courseInfo.courseName}). Any 1 of ${activePanel.length} approves.`,
+        id: 'notif-' + Date.now().toString(36) + '-' + mgrUserId,
+        userId: mgrUserId,
+        title: `Managers Queue: Discount Approval (${request.requestCode})`,
+        message: `${actorName} submitted ₹${breakdown.discountAmountINR.toLocaleString('en-IN')} (${breakdown.discountPercent}%) discount for ${lead.Name} (${courseInfo.courseName}) to the Managers Approval Queue.`,
         type: 'warning',
         read: false,
         createdDate: nowStr,
-        link: `/Leads/${lead.id}`,
+        link: `/Approvals`,
       };
       this.store.notifications.unshift(notif);
       this.emitFirestoreSync('Notification', notif);

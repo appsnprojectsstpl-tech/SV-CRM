@@ -27,7 +27,9 @@ import {
   TrendingUp,
   Settings2,
   BadgePercent,
+  Bot,
 } from 'lucide-react';
+import { buildWhatsAppMonitorThreads } from '../../utils/assistantEngine';
 import { useCRM } from '../../context/CRMContext';
 import { repository } from '../../data/dataLayer';
 import {
@@ -89,6 +91,19 @@ export const AppNav: React.FC<AppNavProps> = ({ activeTab, onSelectTab, onSelect
     void dataTick;
     return repository.getPendingDiscountApprovalsCountForUser(currentUser);
   }, [currentUser, dataTick]);
+
+  const unansweredWaCount = useMemo(() => {
+    void dataTick;
+    if (!capabilities.canSendWhatsApp) return 0;
+    return buildWhatsAppMonitorThreads({
+      messages: repository.getMessages(),
+      leads: repository.getLeads(),
+      waConfig: repository.getWhatsAppConfig(),
+      slaPolicy: repository.getSLAPolicy(),
+      user: currentUser,
+      capabilities,
+    }).filter(t => t.isUnanswered).length;
+  }, [currentUser, capabilities, dataTick]);
 
   const visibleEntries = useMemo(
     () => buildVisibleNavEntries(tabKey => capabilities.canViewModule(tabKey)),
@@ -424,6 +439,34 @@ export const AppNav: React.FC<AppNavProps> = ({ activeTab, onSelectTab, onSelect
             );
           })}
         </div>
+
+        {/* DEDICATED AI ASSISTANT & WHATSAPP MONITOR TAB */}
+        <button
+          type="button"
+          onClick={() => {
+            onSelectTab('Assistant');
+            setOpenGroupId(null);
+            setFocusedRecentTab(null);
+          }}
+          aria-current={activeTab === 'Assistant' ? 'page' : undefined}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            activeTab === 'Assistant'
+              ? 'bg-[#0B2545] text-white shadow-xs'
+              : 'bg-slate-100 hover:bg-slate-200/80 text-slate-800'
+          }`}
+        >
+          <Bot
+            className={`w-3.5 h-3.5 shrink-0 ${
+              activeTab === 'Assistant' ? 'text-[#00A38C]' : 'text-[#1E5BC6]'
+            }`}
+          />
+          <span>{capabilities.canSendWhatsApp ? 'AI & WA Monitor' : 'AI Assistant'}</span>
+          {unansweredWaCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-mono tabular-nums font-bold leading-none">
+              {unansweredWaCount}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* MOBILE COMPACT BAR + VERTICAL GROUPED DRAWER (Zero horizontal scrollbar) */}
@@ -512,6 +555,32 @@ export const AppNav: React.FC<AppNavProps> = ({ activeTab, onSelectTab, onSelect
               </div>
             );
           })}
+
+          <div className="pt-2 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={() => {
+                onSelectTab('Assistant');
+                setOpenGroupId(null);
+                setIsMobileMenuOpen(false);
+              }}
+              className={`w-full text-left flex items-center justify-between gap-2.5 px-3 py-2 rounded-md text-xs font-semibold ${
+                activeTab === 'Assistant'
+                  ? 'bg-[#0B2545] text-white'
+                  : 'bg-slate-50 text-slate-800 hover:bg-slate-100'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Bot className={`w-4 h-4 ${activeTab === 'Assistant' ? 'text-[#00A38C]' : 'text-[#1E5BC6]'}`} />
+                <span>{capabilities.canSendWhatsApp ? 'AI Assistant & WA Monitor' : 'AI Work Assistant'}</span>
+              </span>
+              {unansweredWaCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-mono tabular-nums font-bold">
+                  {unansweredWaCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       )}
     </nav>
